@@ -1,0 +1,9 @@
+{
+  "name": "tokenhunt",
+  "description": "Find what eats your Claude Code tokens and what it would cost on the Claude API: leaders, heatmaps and drill-downs by tool, skill, MCP server, startup context, project and session, from local transcripts.",
+  "author": {
+    "name": "viyh"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/viyh/tokenhunt"
+}

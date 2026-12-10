@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tokenhunt: Claude Code token usage</title>
+<style>
+:root {
+  --page: #f9f9f9; --surface: #ffffff; --surface-2: #f0f0f0; --ink: #191919; --ink-2: #666666;
+  --rule: #e4e4e4; --accent: #257de0; --accent-soft: #cce3fd; --ring: #191919; --empty: #f0f0f0;
+  --lo3: #2166ac; --lo2: #4393c3; --lo1: #92c5de; --mid: #e3e3e3; --hi1: #fdb863; --hi2: #e08214; --hi3: #b35806;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --surface-2: #242424; --ink: #efefef; --ink-2: #9c9c9c;
+    --rule: #2e2e2e; --accent: #338ced; --accent-soft: #1757ac; --ring: #efefef; --empty: #242424;
+    --lo3: #86bdf2; --lo2: #3d8ad6; --lo1: #22609f; --mid: #383838; --hi1: #8f5a12; --hi2: #cf8418; --hi3: #f5b45e;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 20px; }
+header h1 { font-size: 22px; margin: 22px 0 2px; }
+.sub, .note { color: var(--ink-2); margin: 0; }
+.note { font-size: 13px; margin: 2px 0 10px; }
+.bar { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid var(--rule); margin-top: 12px; }
+.bar-in { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.bar label { color: var(--ink-2); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+select, input[type=search] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 260px; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; border: 0; background: var(--surface); color: var(--ink); padding: 4px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button.on { background: var(--accent); color: #fff; }
+.chip { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-soft); color: var(--ink); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 13px; max-width: 360px; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip button { border: 0; background: transparent; color: var(--ink); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+.kpi { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+.kpi .l { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 4px; }
+.kpi .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.kpi .s { color: var(--ink-2); font-size: 12px; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; margin: 0 0 16px; }
+.card-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+h2 { font-size: 16px; margin: 0; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th { color: var(--ink-2); font-weight: 500; font-size: 12px; cursor: pointer; user-select: none; }
+th.sorted { color: var(--ink); }
+th:first-child, td:first-child { text-align: right; width: 1%; color: var(--ink-2); }
+td.name, th.name { text-align: left; white-space: normal; min-width: 220px; }
+.nm { color: var(--ink); }
+.sm { color: var(--ink-2); font-size: 12px; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--surface-2); }
+tbody tr.on { background: var(--accent-soft); }
+.share { display: flex; align-items: center; gap: 6px; min-width: 140px; }
+.share .track { flex: 1; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.share .fill { height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.share span { width: 48px; text-align: right; }
+button.link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; padding: 6px 0 0; }
+.hm-wrap { overflow-x: auto; padding-bottom: 6px; }
+.hm { display: grid; gap: 2px; align-items: center; width: max-content; }
+.hm .rl { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; cursor: pointer; position: sticky; left: 0; background: var(--surface); z-index: 1; height: 18px; line-height: 18px; }
+.hm .rl.on { font-weight: 600; }
+.hm .rl .t { color: var(--ink-2); }
+.hm .ax { font-size: 11px; color: var(--ink-2); height: 16px; position: relative; overflow: visible; white-space: nowrap; }
+.hm .ax span { position: absolute; left: 0; bottom: 0; }
+.hm .ax.corner { position: sticky; left: 0; z-index: 2; background: var(--surface); }
+.c { min-width: 0; height: 18px; border-radius: 3px; background: transparent; box-shadow: inset 0 0 0 1px var(--rule); cursor: pointer; }
+.c:hover { outline: 2px solid var(--ring); outline-offset: 0; }
+.c.sel { outline: 2px solid var(--ring); }
+.qm3, .qm2, .qm1, .q0, .qp1, .qp2, .qp3 { box-shadow: none; }
+.qm3 { background: var(--lo3); } .qm2 { background: var(--lo2); } .qm1 { background: var(--lo1); } .q0 { background: var(--mid); }
+.qp1 { background: var(--hi1); } .qp2 { background: var(--hi2); } .qp3 { background: var(--hi3); }
+.legend i.empty { box-shadow: inset 0 0 0 1px var(--rule); }
+.legend { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.legend .lab { margin: 0 6px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--rule); }
+.bars div { flex: 1; min-width: 2px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.bars div.zero { background: transparent; }
+.bars div.sel { background: var(--hi2); }
+.axis-row { display: flex; justify-content: space-between; color: var(--ink-2); font-size: 11px; margin-top: 2px; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 8px 0 4px; }
+.stats div { font-size: 13px; color: var(--ink-2); }
+.stats b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hbar { display: grid; grid-template-columns: minmax(160px, 1.2fr) 2fr 116px; gap: 4px 10px; align-items: center; font-size: 13px; }
+.hbar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar .track { height: 10px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.hbar .fill { height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.hbar .v { text-align: right; font-variant-numeric: tabular-nums; }
+svg text { fill: var(--ink-2); font-size: 11px; }
+svg .grid { stroke: var(--rule); }
+svg .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+svg .cmp { stroke: var(--ink-2); stroke-dasharray: 3 3; }
+svg .hover { stroke: var(--ring); stroke-width: 1; }
+svg .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); max-width: 360px; }
+.tip b { font-variant-numeric: tabular-nums; }
+.method ol { padding-left: 20px; }
+.method li { margin: 0 0 8px; }
+.method code { background: var(--surface-2); border-radius: 4px; padding: 0 4px; }
+.qa td, .qa th { text-align: left; }
+.qa td:last-child { text-align: right; }
+section { scroll-margin-top: 64px; }
+.focus-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 20px 0 10px; }
+.focus { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.fc { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fc.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.fc-t { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.fc-t .rk { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.fc-v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.fc-v small { font-size: 13px; font-weight: 400; color: var(--ink-2); margin-left: 8px; }
+.fc-d { color: var(--ink-2); font-size: 13px; }
+.fc-l { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; font-size: 12.5px; }
+.fc-l .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-l .v { text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-try { font-size: 13px; border-top: 1px solid var(--rule); padding-top: 8px; margin-top: auto; }
+.fc .link { align-self: flex-start; padding: 0; }
+.ctrls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.ctrls label { color: var(--ink-2); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.hist { display: inline-flex; align-items: flex-end; gap: 2px; height: 20px; vertical-align: middle; }
+.hist i { width: 7px; background: var(--accent); border-radius: 2px 2px 0 0; }
+.hist i.hi { background: var(--hi2); }
+td.item { text-align: left; white-space: normal; min-width: 300px; max-width: 520px; }
+tbody tr.static { cursor: default; }
+svg .span { fill: var(--accent-soft); opacity: .7; }
+.mark-note { font-size: 13px; color: var(--ink-2); margin: 4px 0 0; }
+.mark-note b { color: var(--ink); font-weight: 600; }
+.tog { cursor: pointer; }
+.tog input { margin: 0; accent-color: var(--accent); }
+.lbl { display: flex; gap: 8px; align-items: flex-start; }
+.masked { color: var(--ink-2); font-style: italic; }
+button.eye { flex: none; border: 1px solid var(--rule); background: var(--surface); color: var(--ink-2); border-radius: 6px; width: 26px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+button.eye:hover { color: var(--ink); border-color: var(--ink-2); }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>tokenhunt <span class="sm" style="font-weight:400">Claude Code token usage</span></h1>
+  <p class="sub" id="sub"></p>
+</header>
+<nav class="bar">
+  <div class="wrap bar-in">
+    <div class="seg" id="range"></div>
+    <label>App <select id="app"></select></label>
+    <label>Project <select id="project"></select></label>
+    <label>Thread <select id="thread">
+      <option value="all">Main + subagents</option><option value="main">Main threads only</option><option value="sub">Subagents only</option>
+    </select></label>
+    <label>Group by <select id="group"></select></label>
+    <label>Measure <select id="measure"></select></label>
+    <label class="tog" id="showtext-l"><input type="checkbox" id="showtext" autocomplete="off"> Show text</label>
+    <span id="chips"></span>
+  </div>
+</nav>
+<main class="wrap">
+  <section id="focus-sec">
+    <div class="focus-h"><h2>Where to focus</h2><span class="sm" id="focus-note"></span></div>
+    <div class="focus" id="focus"></div>
+    <button id="focus-more" class="link"></button>
+  </section>
+  <section class="card" id="fpanel" hidden></section>
+  <section class="kpis" id="kpis"></section>
+  <section class="card">
+    <div class="card-h"><h2 id="hm-title"></h2><div class="legend" id="hm-legend"></div></div>
+    <p class="note">Top 25 rows by the selected measure, one column per day. Blue is below the typical active day on this map, gray is typical, orange is above (log scale; the colors stay distinguishable with red-green or blue-yellow color blindness). Hover for the exact value; click a cell to drill into that row on that day.</p>
+    <div class="hm-wrap"><div id="hm" class="hm"></div></div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>Projects by day</h2><div class="legend" id="hm2-legend"></div></div>
+    <p class="note">Working directory of each session; subagent tokens count toward their parent session.</p>
+    <div class="hm-wrap"><div id="hm2" class="hm"></div></div>
+  </section>
+  <section class="card" id="items-sec">
+    <div class="card-h"><h2 id="items-title"></h2>
+      <div class="ctrls"><label>Kind <select id="ikind"></select></label><label>Size <select id="imin"></select></label><input id="isearch" type="search" placeholder="Filter items"></div></div>
+    <p class="note">Each row is one block, followed from the request it entered context until it left (compaction or the end of its session). Tokens is its size times the requests it stayed. API cost is what it added to those requests at list prices: written to the cache when it arrived, then read on each later request (output for what the model wrote). Click a row to see it on its session's context curve. Prompts, messages and tool arguments start hidden; use Show text in the bar or a row's eye button.</p>
+    <div class="table-wrap"><table id="items"></table></div>
+    <button id="items-more" class="link"></button>
+  </section>
+  <section class="card" id="sizes-sec">
+    <div class="card-h"><h2>Tool output sizes</h2></div>
+    <p class="note">How large each tool's results are when they enter context, in the selected range. A large output is paid for again on every later request while it stays in context. Typical is the median; 90% of outputs are at or under the next column. Bars show how many outputs fall in each size band, largest bands in orange. API cost covers the tool's calls and outputs while in context. Click a row to drill in.</p>
+    <div class="table-wrap"><table id="sizes"></table></div>
+    <button id="sizes-more" class="link"></button>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2 id="lead-title"></h2><input id="search" type="search" placeholder="Filter names"></div>
+    <p class="note">A row's total is its size times the number of requests it stayed in context. <b>Carry</b> is that multiple. Click a row to drill in; click a column to sort.</p>
+    <div class="table-wrap"><table id="lead"></table></div>
+    <button id="lead-more" class="link"></button>
+  </section>
+  <section class="card" id="drill" hidden></section>
+  <section class="card">
+    <div class="card-h"><h2 id="sess-title">Sessions</h2></div>
+    <p class="note" id="sess-note"></p>
+    <div class="table-wrap"><table id="sess"></table></div>
+    <button id="sess-more" class="link"></button>
+  </section>
+  <section class="card" id="sdetail" hidden></section>
+  <section class="card method" id="method"></section>
+</main>
+<div id="tip" class="tip" hidden></div>
+<script src="data.js"></script>
+<script>
+"use strict";
+const D = window.USAGE_DATA;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const SEP = " › ";
+const K = "\u0001";
+function fmt(n) {
+  n = Number(n) || 0;
+  const a = Math.abs(n);
+  if (a >= 1e9) return (n / 1e9).toFixed(a >= 1e10 ? 1 : 2) + "B";
+  if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 1 : 2) + "M";
+  if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e4 ? 0 : 1) + "K";
+  return String(Math.round(n));
+}
+const pct = x => (!isFinite(x) ? "-" : (x * 100).toFixed(x < 0.001 && x > 0 ? 2 : 1) + "%");
+const int = n => Math.round(n).toLocaleString();
+
+const C = D.comps.map(([cat, name, det]) => ({cat, name, det, full: name + (det ? SEP + det : "")}));
+const SESS = D.sessions;
+const DAYS = D.days;
+const today = D.generated.slice(0, 10);
+const lastDay = DAYS.length && DAYS[DAYS.length - 1] > today ? DAYS[DAYS.length - 1] : today;
+function addDays(s, k) { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); }
+function calendar(from, to) { const out = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; }
+const shortDate = d => new Date(d + "T00:00:00Z").toLocaleDateString(undefined, {month: "short", day: "numeric", timeZone: "UTC"});
+const sum = (arr, fn) => arr.reduce((s, x) => s + fn(x), 0);
+const localTime = t => new Date(t).toLocaleString(undefined, {year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+
+const S = {range: 30, app: "", project: "", thread: "all", group: "component", measure: "usd", focus: null, day: null,
+  session: null, search: "", leadSort: "v", leadDir: -1, sessSort: "v", sessDir: -1, leadAll: false, sessAll: false,
+  card: null, focusMore: false, ikind: "all", imin: 0, isearch: "", itemSort: "usd", itemDir: -1, itemsAll: false, mark: null,
+  showText: false, revealed: new Set(), basis: "usd", sizesAll: false};
+
+// Dollar amounts in the data are millionths of a US dollar at Claude API list prices.
+function money(micro) {
+  const v = (Number(micro) || 0) / 1e6, a = Math.abs(v);
+  if (a >= 100) return "$" + Math.round(v).toLocaleString();
+  if (a >= 0.01) return "$" + v.toFixed(2);
+  return a > 0 ? "<$0.01" : "$0";
+}
+// Facts: [day, sess, scope, comp, context tokens, cache reads, tokens added, count, usd].
+// Requests: [day, sess, scope, model, output, requests, context, cache reads, cache writes, uncached input,
+//   input usd, output usd, other usd, thinking tokens, 1-hour cache writes].
+// Single items: [day, sess, scope, comp, kind, size, requests stayed, carried tokens, first request, last request, time,
+//   label, hidden by default, usd].
+const KIND = D.kinds || [];
+const EV = D.events || [];
+const EVI = new Map(EV.map((e, i) => [e, i]));
+// Large tool outputs: [day, sess, scope, comp, count, carried tokens, size, usd].
+const BIG = D.big || [];
+// Cache rebuilds: [day, sess, scope, count, tokens written, after model switch, pause < 5 min, 5 to 60 min, > 60 min,
+//   1-hour TTL tokens, usd paid above cache-read prices].
+const RB = D.rebuilds || [];
+// Tool output sizes: [day, sess, scope, comp, outputs, tokens, largest, then outputs per size bucket].
+const SZ = D.sizes || [];
+const EDGES = D.size_edges || [];
+let CARDS = [];
+
+const MEASURES = {
+  usd: ["API cost", f => f[8], money],
+  ctx: ["All context tokens", f => f[4], fmt],
+  read: ["Cache reads", f => f[5], fmt],
+  write: ["Cache writes + uncached", f => f[4] - f[5], fmt],
+  added: ["Tokens added", f => f[6], fmt],
+};
+const mfmt = v => MEASURES[S.measure][2](v);
+const mlabel = () => MEASURES[S.measure][0].replace(/^(?!API)./, c => c.toLowerCase());
+const reqUsd = r => r[10] + r[11] + r[12];
+const GROUPS = {
+  component: {label: "Component", key: f => "c:" + C[f[3]].cat + K + C[f[3]].name,
+    name: k => k.slice(2).split(K)[1], cat: k => k.slice(2).split(K)[0], next: "detail"},
+  detail: {label: "Component detail", key: f => "d:" + f[3],
+    name: k => C[+k.slice(2)].full, cat: k => C[+k.slice(2)].cat, next: "session"},
+  category: {label: "Category", key: f => "g:" + C[f[3]].cat, name: k => k.slice(2), cat: () => "", next: "component"},
+  thread: {label: "Thread", key: f => "t:" + f[2], name: k => D.scopes[+k.slice(2)], cat: () => "", next: "component"},
+  project: {label: "Project", key: f => "p:" + SESS[f[1]].project, name: k => k.slice(2), cat: () => "", next: "component"},
+  session: {label: "Session", key: f => "s:" + f[1], name: k => SESS[+k.slice(2)].title,
+    cat: k => SESS[+k.slice(2)].project, next: "component"},
+};
+
+function aggregate(rows, keyFn, mv) {
+  const m = new Map();
+  for (const f of rows) {
+    const k = keyFn(f);
+    let a = m.get(k);
+    if (!a) { a = {k, v: 0, ctx: 0, read: 0, added: 0, n: 0, usd: 0, sess: new Set()}; m.set(k, a); }
+    a.v += mv(f); a.ctx += f[4]; a.read += f[5]; a.added += f[6]; a.n += f[7]; a.usd += f[8]; a.sess.add(f[1]);
+  }
+  return [...m.values()];
+}
+
+const tip = $("#tip");
+function showTip(e, html) {
+  tip.innerHTML = html;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+
+function scope() {
+  const from = S.range === "all" ? (DAYS[0] || today) : addDays(lastDay, -(S.range - 1));
+  const dayOk = DAYS.map(d => d >= from);
+  const sessOk = SESS.map(s => (!S.app || s.entry === S.app) && (!S.project || s.project === S.project));
+  const thr = S.thread;
+  const pass = f => dayOk[f[0]] && sessOk[f[1]] && (thr === "all" || (thr === "main" ? f[2] === 0 : f[2] !== 0));
+  return {from, cal: calendar(from, lastDay), pass};
+}
+const focusFn = () => (S.focus ? (f => GROUPS[S.focus.group].key(f) === S.focus.key) : null);
+const focusLabel = () => (S.focus ? GROUPS[S.focus.group].name(S.focus.key) : "");
+
+function render() {
+  const X = scope();
+  X.rows = D.facts.filter(X.pass);
+  X.gen = D.gen.filter(X.pass);
+  renderChips();
+  renderFocus(X);
+  renderKpis(X);
+  renderItems(X);
+  renderSizes(X);
+  renderLead(X);
+  renderDrill(X);
+  renderHeatmaps(X);
+  renderSessions(X);
+  renderSessionDetail(X);
+}
+
+function renderChips() {
+  const chips = [];
+  if (S.focus) chips.push(["focus", "Focus: " + focusLabel()]);
+  if (S.day) chips.push(["day", "Day: " + shortDate(S.day)]);
+  if (S.session !== null) chips.push(["session", "Session: " + SESS[S.session].title]);
+  $("#chips").innerHTML = chips.map(([k, t]) => `<span class="chip"><span title="${esc(t)}">${esc(t)}</span><button data-clear="${k}" aria-label="Clear">×</button></span> `).join("");
+}
+
+function tally(rows, keyFn, add) {
+  const m = new Map();
+  for (const r of rows) {
+    const k = keyFn(r);
+    if (k === null) continue;
+    let a = m.get(k);
+    if (!a) { a = {k, v: 0, n: 0, s: new Set()}; m.set(k, a); }
+    add(a, r);
+  }
+  return [...m.values()].sort((a, b) => b.v - a.v);
+}
+
+function buildCards(X) {
+  const usd = S.basis === "usd";
+  const totTok = sum(X.rows, f => f[4]), totUsd = sum(X.rows, f => f[8]);
+  const vf = v => (usd ? money(v) : fmt(v));
+  const share = (t, u) => (usd ? (totUsd ? pct(u / totUsd) + " of cost" : "") : (totTok ? pct(t / totTok) + " of context" : ""));
+  // Accumulate tokens (t) and dollars (u) together; v follows the ranking basis.
+  const acc = (a, t, u) => { a.t = (a.t || 0) + t; a.u = (a.u || 0) + u; a.v += usd ? u : t; };
+  const card = (o, t, u) => Object.assign(o, {v: usd ? u : t, t, u, sub: share(t, u)});
+  const cards = [];
+
+  const big = BIG.filter(X.pass), bigT = sum(big, r => r[5]), bigU = sum(big, r => r[7]);
+  if (bigT > 0) {
+    const g = tally(big, r => r[3], (a, r) => { acc(a, r[5], r[7]); a.n += r[4]; });
+    cards.push(card({id: "big", title: "Large tool outputs",
+      desc: `${int(sum(big, r => r[4]))} outputs of ${fmt(D.params.big_tokens)}+ tokens each stayed in context for the rest of their session.`,
+      list: g.slice(0, 3).map(a => [C[a.k].full, `${int(a.n)}× · ${vf(a.v)}`]),
+      tip: "Ask for less: read line ranges, pipe long output through head or grep, and use the limit or filter options of MCP tools.",
+      dig: () => { S.ikind = "tool output"; S.imin = D.params.big_tokens; S.itemsAll = false; syncItemCtrls(); return "#items-sec"; }}, bigT, bigU));
+  }
+
+  const reads = tally(X.rows, f => { const c = C[f[3]]; return c.cat === "Built-in tools" && c.name === "Read" && c.det && c.det !== "(other)" ? f[3] : null; },
+    (a, f) => { acc(a, f[4], f[8]); a.n += f[7]; a.s.add(f[1]); }).filter(a => a.n >= 3);
+  const readT = sum(reads, a => a.t), readU = sum(reads, a => a.u);
+  if (readT > 0) {
+    cards.push(card({id: "reads", title: "Files read again and again",
+      desc: `${reads.length} files were read 3 or more times. Each read adds the file again and it stays for the rest of the session.`,
+      list: reads.slice(0, 3).map(a => [C[a.k].det, `${int(a.n)} reads · ${a.s.size} sess · ${vf(a.v)}`]),
+      tip: "Read only the lines you need, or keep a short summary of what you keep coming back to.",
+      dig: () => { S.focus = {group: "component", key: "c:Built-in tools" + K + "Read"}; S.day = null; return "#drill"; }}, readT, readU));
+  }
+
+  const used = new Map();
+  const use = (k, f) => { let u = used.get(k); if (!u) { u = new Set(); used.set(k, u); } u.add(f[1]); };
+  for (const f of X.rows) {
+    if (!f[7]) continue;
+    const c = C[f[3]];
+    if (c.cat === "MCP tools") use("MCP" + K + c.name, f);
+    else if (c.cat === "Skills") { use("Skill" + K + c.name, f); use("Skill" + K + c.name.split(":").pop(), f); }
+  }
+  const loads = tally(X.rows, f => {
+    const c = C[f[3]];
+    if (c.cat !== "Startup context" || !c.det || c.det === "built-in" || c.det === "(other)") return null;
+    if (c.name === "MCP server instructions" || c.name === "Deferred tool names") return "MCP" + K + c.det;
+    return c.name === "Skill list" ? "Skill" + K + c.det : null;
+  }, (a, f) => { acc(a, f[4], f[8]); a.s.add(f[1]); }).map(a => {
+    const [type, name] = a.k.split(K);
+    const u = used.get(a.k) || (type === "Skill" ? used.get("Skill" + K + name.split(":").pop()) : null);
+    return Object.assign(a, {type, name, usedIn: u ? u.size : 0});
+  });
+  const idle = loads.filter(a => a.usedIn < a.s.size * 0.1);
+  const idleT = sum(idle, a => a.t), idleU = sum(idle, a => a.u);
+  if (idleT > 0) {
+    cards.push(card({id: "unused", title: "Loaded but rarely used",
+      desc: `${idle.filter(a => a.type === "MCP").length} MCP servers and ${idle.filter(a => a.type === "Skill").length} skills load at session start but were used in under 10% of those sessions.`,
+      list: idle.slice(0, 3).map(a => [`${a.name} (${a.type === "MCP" ? "MCP" : "skill"})`, `${a.s.size} sess · used in ${a.usedIn}`]),
+      tip: "Turn off what you don't use, or enable it only in the projects that need it. Tool definitions aren't logged, so the real cost is higher.",
+      panel: () => unusedPanel(loads)}, idleT, idleU));
+  }
+
+  const st = X.rows.filter(f => C[f[3]].cat === "Startup context"), stT = sum(st, f => f[4]), stU = sum(st, f => f[8]);
+  if (stT > 0) {
+    cards.push(card({id: "startup", title: "Startup context",
+      desc: "Loaded before your first prompt and again after each compaction, then carried on every request.",
+      list: tally(st, f => C[f[3]].name, (a, f) => acc(a, f[4], f[8])).slice(0, 3).map(a => [a.k, vf(a.v)]),
+      tip: "Drop the MCP servers, plugins and skills you don't use (each adds tool definitions or list entries), and trim CLAUDE.md and memory files.",
+      dig: () => { S.focus = {group: "category", key: "g:Startup context"}; S.day = null; return "#drill"; }}, stT, stU));
+  }
+
+  const tk = X.rows.filter(f => C[f[3]].cat === "Conversation" && C[f[3]].name === "Thinking"), tkT = sum(tk, f => f[4]), tkU = sum(tk, f => f[8]);
+  if (tkT > 0) {
+    cards.push(card({id: "thinking", title: "Thinking",
+      desc: "Billed as output when it's generated, then carried in context for the rest of the session. Counted from the API's thinking-token figure where recorded.",
+      list: tally(tk, f => f[1], (a, f) => acc(a, f[4], f[8])).slice(0, 3).map(a => [SESS[a.k].title, vf(a.v)]),
+      tip: "Use a lower effort level for routine work; it produces less thinking.",
+      dig: () => { S.focus = {group: "component", key: "c:Conversation" + K + "Thinking"}; S.day = null; return "#drill"; }}, tkT, tkU));
+  }
+
+  const rb = RB.filter(X.pass), rbT = sum(rb, r => r[4]), rbU = sum(rb, r => r[10]), writes = sum(X.gen, r => r[8]);
+  if (rbT > 0) {
+    const causes = [["After a pause of 5 to 60 min", sum(rb, r => r[7])], ["After a pause over 1 hour", sum(rb, r => r[8])],
+      ["Without a long pause", sum(rb, r => r[6])], ["After a model switch", sum(rb, r => r[5])]].filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
+    const c = card({id: "rebuilds", title: "Cache rebuilds",
+      desc: `${int(sum(rb, r => r[3]))} requests re-wrote most of their context to the cache, paying ${money(rbU)} more than cache reads would have. ${writeVsRead(X)}`,
+      list: causes.slice(0, 3).map(([n, k]) => [n, int(k) + "×"]),
+      tip: "Coming back after the cache expires re-writes everything. Running /compact before a long break makes the return cheaper.",
+      panel: () => rebuildPanel(rb)}, rbT, rbU);
+    if (!usd) c.sub = writes ? pct(rbT / writes) + " of cache writes" : "";
+    cards.push(c);
+  }
+  return cards.sort((a, b) => b.v - a.v);
+}
+
+// How much a cache write costs against a cache read on the busiest model in range.
+function writeVsRead(X) {
+  const byModel = tally(X.gen, r => r[3], (a, r) => { a.v += r[5]; });
+  if (!byModel.length || !D.pricing) return "";
+  const name = D.models[byModel[0].k], p = D.pricing.per_mtok[name.replace(/-\d{8}$/, "")];
+  return p ? `On ${name}, a cache write costs ${+(p[1] / p[3]).toFixed(1)} to ${+(p[2] / p[3]).toFixed(1)} times a cache read.` : "";
+}
+
+function renderFocus(X) {
+  CARDS = buildCards(X);
+  const vf = v => (S.basis === "usd" ? money(v) : fmt(v));
+  const shown = S.focusMore ? CARDS : CARDS.slice(0, 3);
+  $("#focus").innerHTML = shown.map((c, i) => `<article class="fc${S.card === c.id ? " on" : ""}">
+      <div class="fc-t"><span class="rk">${i + 1}</span>${esc(c.title)}</div>
+      <div class="fc-v">${vf(c.v)}<small>${esc(c.sub)}</small></div>
+      <div class="fc-d">${esc(c.desc)}</div>
+      <div class="fc-l">${c.list.map(([n, v]) => `<span class="n" title="${esc(n)}">${esc(n)}</span><span class="v">${esc(v)}</span>`).join("")}</div>
+      <div class="fc-try"><b>Try:</b> ${esc(c.tip)}</div>
+      <button class="link" data-dig="${c.id}">Dig in →</button></article>`).join("") || '<p class="sm">Nothing stands out in this range.</p>';
+  const more = $("#focus-more");
+  more.hidden = CARDS.length <= 3;
+  more.textContent = S.focusMore ? "Show top 3" : `Show all ${CARDS.length}`;
+  $("#focus-note").innerHTML = `Ranked by ${S.basis === "usd" ? "API cost at list prices" : "tokens"} in the selected range. Cards can overlap. <button class="link" data-basis="1">Rank by ${S.basis === "usd" ? "tokens" : "cost"}</button>`;
+  const el = $("#fpanel"), card = CARDS.find(c => c.id === S.card);
+  if (!card || !card.panel) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `<div class="card-h"><h2>${esc(card.title)}</h2><button class="link" data-close="1">Close</button></div>` + card.panel();
+}
+
+function unusedPanel(loads) {
+  return `<p class="note">Everything that loads at session start by name, with the sessions it loaded in and the sessions that used it, in the selected range. MCP figures cover server instructions and deferred tool names; full tool definitions aren't logged.</p>
+  <div class="table-wrap"><table><thead><tr><th></th><th class="name">Name</th><th>Type</th><th>Context tokens</th><th>API cost</th><th>Loaded in</th><th>Used in</th></tr></thead><tbody>
+  ${loads.map((a, i) => `<tr class="static"><td>${i + 1}</td><td class="name"><div class="nm">${esc(a.name)}</div>${a.usedIn === 0 ? '<div class="sm">never used in range</div>' : a.usedIn < a.s.size * 0.1 ? '<div class="sm">rarely used</div>' : ""}</td>
+    <td class="sm">${a.type === "MCP" ? "MCP server" : "Skill"}</td><td>${fmt(a.t)}</td><td>${money(a.u)}</td><td>${a.s.size} sessions</td><td>${a.usedIn}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function rebuildPanel(rb) {
+  const list = tally(rb, r => r[1], (a, r) => {
+    a.v += r[10]; a.t = (a.t || 0) + r[4]; a.n += r[3];
+    a.c = a.c || [0, 0, 0, 0];
+    a.c[0] += r[7]; a.c[1] += r[8]; a.c[2] += r[6]; a.c[3] += r[5];
+  }).slice(0, 30);
+  return `<p class="note">A rebuild is a request that wrote at least half of a ${fmt(D.params.rebuild_min)}+ token context to the cache, other than a thread's first request or the one after a compaction. Prompt caches expire after 5 minutes (or 1 hour) without use. Extra cost is what the writes cost above the cache-read price. Click a session for its context curve.</p>
+  <div class="table-wrap"><table><thead><tr><th></th><th class="name">Session</th><th>Rebuilds</th><th>Tokens re-written</th><th>Extra cost</th><th>Pause 5 to 60 min</th><th>Pause over 1 h</th><th>No long pause</th><th>Model switch</th></tr></thead><tbody>
+  ${list.map((a, i) => `<tr data-sess="${a.k}"><td>${i + 1}</td><td class="name"><div class="nm">${esc(SESS[a.k].title)}</div><div class="sm">${esc(SESS[a.k].project)}</div></td>
+    <td>${int(a.n)}</td><td>${fmt(a.t)}</td><td>${money(a.v)}</td>${a.c.map(x => `<td>${int(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// Component path of an item, without a detail that only repeats its label.
+const itemWhere = e => { const c = C[e[3]]; return c.det && e[11].startsWith(c.det) ? c.name : c.full; };
+
+// Prompts, messages and tool arguments (flag e[12]) start hidden; the reader shows them with the bar switch or per row.
+const EYE = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><path d="M3 3l18 18"/></svg>';
+function itemNoun(e) {
+  const c = C[e[3]], k = KIND[e[4]], tool = c.cat === "MCP tools" ? (c.det || c.name) : c.name;
+  if (k === "tool call") return tool + " call";
+  if (k === "tool output") return tool + " output";
+  return {prompt: "Your prompt", "assistant text": "Assistant text", reminder: "System reminder"}[k] || "Message";
+}
+const itemOpen = e => !e[12] || (!D.redacted && (S.showText || S.revealed.has(EVI.get(e))));
+function itemLabel(e) {
+  if (!e[12]) return `<div class="mono">${esc(e[11])}</div>`;
+  if (D.redacted) return `<div class="lbl"><span class="masked">${esc(itemNoun(e))}, text removed</span></div>`;
+  const open = itemOpen(e), what = open ? "Hide text" : "Show text";
+  const btn = S.showText ? "" : `<button class="eye" data-reveal="${EVI.get(e)}" aria-label="${what}" title="${what}">${open ? EYE_OFF : EYE}</button>`;
+  return `<div class="lbl">${btn}${open ? `<div class="mono">${esc(e[11])}</div>` : `<span class="masked">${esc(itemNoun(e))}, text hidden</span>`}</div>`;
+}
+const itemInline = e => (itemOpen(e) ? `<b class="mono">${esc(e[11])}</b>` : `<b>${esc(itemNoun(e))}</b> <span class="masked">(text ${D.redacted ? "removed" : "hidden"})</span>`);
+function toggleReveal(t) {
+  const b = t.closest("[data-reveal]"); if (!b) return false;
+  const i = +b.dataset.reveal;
+  if (S.revealed.has(i)) S.revealed.delete(i); else S.revealed.add(i);
+  render();
+  return true;
+}
+
+function syncItemCtrls() { $("#ikind").value = S.ikind; $("#imin").value = String(S.imin); }
+
+function renderItems(X) {
+  const fm = focusFn(), q = S.isearch.trim().toLowerCase();
+  const byUsd = S.measure === "usd", total = sum(X.rows, f => (byUsd ? f[8] : f[4]));
+  const list = EV.filter(e => X.pass(e) && (!fm || fm(e)) && (!S.day || DAYS[e[0]] === S.day) &&
+    (S.ikind === "all" || KIND[e[4]] === S.ikind) && e[5] >= S.imin &&
+    (!q || (e[11] + " " + C[e[3]].full).toLowerCase().includes(q)));
+  sortRows(list, {usd: e => e[13], cost: e => e[7], size: e => e[5], reqs: e => e[6], ts: e => e[10]}, S.itemSort, S.itemDir);
+  const shown = list.slice(0, S.itemsAll ? 300 : 12);
+  $("#items-title").textContent = `Biggest single items${S.focus ? " in " + focusLabel() : ""}${S.day ? " from " + shortDate(S.day) : ""}`;
+  const cols = [["", null], ["Item", null], ["Kind", null], ["When", "ts"], ["Session", null], ["Size", "size"], ["Stayed for", "reqs"], ["Tokens", "cost"], ["API cost", "usd"], [byUsd ? "Share of cost" : "Share", null]];
+  const head = "<thead><tr>" + cols.map(([t, k], i) => `<th class="${i === 1 || i === 4 ? "name " : ""}${k === S.itemSort ? "sorted" : ""}" ${k ? `data-isort="${k}"` : ""}>${t}${k === S.itemSort ? (S.itemDir < 0 ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr></thead>";
+  const body = shown.map((e, i) => {
+    const s = SESS[e[1]], c = C[e[3]];
+    return `<tr data-ev="${EVI.get(e)}" class="${S.mark === EVI.get(e) ? "on" : ""}"><td>${i + 1}</td>
+      <td class="item">${itemLabel(e)}<div class="sm">${esc(itemWhere(e))} · ${esc(c.cat)}</div></td>
+      <td class="sm">${esc(KIND[e[4]])}</td><td class="sm">${e[10] ? localTime(e[10] * 1000) : "-"}</td>
+      <td class="name"><div class="nm">${esc(s.title)}</div><div class="sm">${esc(s.project)}${e[2] ? " · " + esc(D.scopes[e[2]]) : ""}</div></td>
+      <td>${fmt(e[5])}</td><td>${int(e[6])} req</td><td>${fmt(e[7])}</td><td>${money(e[13])}</td><td>${pct(total ? (byUsd ? e[13] : e[7]) / total : 0)}</td></tr>`;
+  }).join("");
+  $("#items").innerHTML = list.length ? head + "<tbody>" + body + "</tbody>" : '<tbody><tr class="static"><td class="sm" style="text-align:left">No single items match. The page keeps the largest items per day and per component; smaller ones count in the totals only.</td></tr></tbody>';
+  const more = $("#items-more");
+  more.hidden = list.length <= 12;
+  more.textContent = S.itemsAll ? "Show top 12" : `Show ${list.length > 300 ? "top 300" : "all " + list.length}`;
+}
+
+// Tool output sizes, one row per built-in tool or MCP tool, from per-day size bands.
+const toolKey = c => (C[c].cat === "MCP tools" ? "d:" + c : "c:" + C[c].cat + K + C[c].name);
+const kfmt = v => (v >= 1000 ? v / 1000 + "K" : String(v));
+const BANDS = EDGES.map((e, i) => (i ? kfmt(EDGES[i - 1]) + "-" : "<") + kfmt(e)).concat([kfmt(EDGES[EDGES.length - 1]) + "+"]);
+const BIG_BAND = EDGES.findIndex(e => e >= (D.params.big_tokens || 5000)) + 1;
+function renderSizes(X) {
+  const rows = SZ.filter(r => X.pass(r) && (!S.day || DAYS[r[0]] === S.day));
+  const list = tally(rows, r => toolKey(r[3]), (a, r) => {
+    a.n += r[4]; a.t = (a.t || 0) + r[5]; a.max = Math.max(a.max || 0, r[6]);
+    a.b = a.b || new Array(BANDS.length).fill(0);
+    for (let i = 0; i < BANDS.length; i++) a.b[i] += r[7 + i];
+    if (C[r[3]].det && C[r[3]].det !== "(other)" && C[r[3]].cat !== "MCP tools") { a.det = a.det || new Map(); a.det.set(C[r[3]].det, (a.det.get(C[r[3]].det) || 0) + r[5]); }
+  });
+  const cost = new Map();
+  for (const f of X.rows) {
+    const c = C[f[3]];
+    if ((c.cat === "Built-in tools" || c.cat === "MCP tools") && (!S.day || DAYS[f[0]] === S.day)) {
+      const k = toolKey(f[3]);
+      cost.set(k, (cost.get(k) || 0) + f[8]);
+    }
+  }
+  for (const a of list) { a.u = cost.get(a.k) || 0; a.v = S.measure === "usd" ? a.u : a.t; }
+  list.sort((a, b) => b.v - a.v);
+  const bandIx = (a, p) => { let c = 0; for (let i = 0; i < a.b.length; i++) { c += a.b[i]; if (c >= p * a.n) return i; } return -1; };
+  const band = (a, p) => { const i = bandIx(a, p); return i < 0 ? "-" : BANDS[i]; };
+  const upTo = (a, p) => { const i = bandIx(a, p); return i < 0 ? "-" : i < EDGES.length ? kfmt(EDGES[i]) : "over " + kfmt(EDGES[EDGES.length - 1]); };
+  const name = k => (k.startsWith("d:") ? C[+k.slice(2)].full : k.slice(2).split(K)[1]);
+  const shown = S.sizesAll ? list : list.slice(0, 15);
+  const head = `<thead><tr><th></th><th class="name">Tool</th><th>Outputs</th><th>Typical</th><th>90% at or under</th><th>Largest</th><th>Average</th><th>${kfmt(D.params.big_tokens || 5000)}+</th><th>Size bands</th><th>Tokens added</th><th>API cost</th></tr></thead>`;
+  const body = shown.map((a, i) => {
+    const top = Math.max(1, ...a.b), large = a.b.slice(BIG_BAND).reduce((s, x) => s + x, 0);
+    const dets = a.det ? [...a.det.entries()].sort((x, y) => y[1] - x[1]).slice(0, 2).map(d => d[0].split("/").pop()).join(", ") : "";
+    const hist = a.b.map((x, j) => `<i class="${j >= BIG_BAND ? "hi" : ""}" style="height:${x ? Math.max(8, x / top * 100).toFixed(0) : 0}%" title="${esc(BANDS[j])} tokens: ${int(x)} outputs"></i>`).join("");
+    return `<tr data-tool="${esc(a.k)}"><td>${i + 1}</td><td class="name"><div class="nm">${esc(name(a.k))}</div>${dets ? `<div class="sm">mostly ${esc(dets)}</div>` : ""}</td>
+      <td>${int(a.n)}</td><td>${band(a, 0.5)}</td><td>${upTo(a, 0.9)}</td><td>${fmt(a.max)}</td><td>${fmt(a.n ? a.t / a.n : 0)}</td>
+      <td>${a.n ? pct(large / a.n) : "-"}</td><td><span class="hist">${hist}</span></td><td>${fmt(a.t)}</td><td>${money(a.u)}</td></tr>`;
+  }).join("");
+  $("#sizes").innerHTML = list.length ? head + "<tbody>" + body + "</tbody>" : '<tbody><tr class="static"><td class="sm" style="text-align:left">No tool outputs in range.</td></tr></tbody>';
+  const more = $("#sizes-more");
+  more.hidden = list.length <= 15;
+  more.textContent = S.sizesAll ? "Show top 15" : `Show all ${list.length}`;
+}
+
+function renderKpis(X) {
+  const g = X.gen;
+  const req = sum(g, r => r[5]), ctx = sum(g, r => r[6]), cr = sum(g, r => r[7]), cw = sum(g, r => r[8]), inp = sum(g, r => r[9]), out = sum(g, r => r[4]);
+  const subCtx = sum(g.filter(r => r[2] !== 0), r => r[6]);
+  const sessIds = new Set(g.filter(r => r[2] === 0).map(r => r[1]));
+  const starts = [...sessIds].map(i => SESS[i].startup).filter(v => v > 0).sort((a, b) => a - b);
+  const med = starts.length ? starts[Math.floor((starts.length - 1) / 2)] : 0;
+  const added = sum(X.rows, f => f[6]);
+  const fctx = sum(X.rows, f => f[4]);
+  const usdIn = sum(g, r => r[10]), usdOut = sum(g, r => r[11]), usdAll = sum(g, reqUsd);
+  const active = new Set(g.map(r => r[0])).size;
+  const tiles = [
+    ["API cost", money(usdAll), `input ${money(usdIn)} · output ${money(usdOut)}`,
+      `Claude API list prices as of ${D.pricing ? D.pricing.date : "-"}`],
+    ["Per active day", money(active ? usdAll / active : 0), `${active} days with requests`],
+    ["API requests", int(req), `${sessIds.size} sessions with activity`],
+    ["Context tokens", fmt(ctx), `cache reads ${fmt(cr)} · writes ${fmt(cw)} · uncached ${fmt(inp)}`],
+    ["Output tokens", fmt(out), "text, tool calls and thinking"],
+    ["Median startup context", fmt(med), "first request of a session"],
+    ["Average carry", "×" + (added ? (fctx / added).toFixed(0) : "-"), "requests a token stays in context"],
+    ["Subagent share", pct(ctx ? subCtx / ctx : 0), "of context tokens"],
+  ];
+  $("#kpis").innerHTML = tiles.map(([l, v, s, t]) => `<div class="kpi" title="${esc(t || l)}"><div class="v">${v}</div><div class="l">${l}</div><div class="s">${s}</div></div>`).join("");
+}
+
+function sortRows(list, getters, key, dir) {
+  const g = getters[key];
+  return list.sort((a, b) => { const x = g(a), y = g(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
+}
+
+function renderLead(X) {
+  const g = GROUPS[S.group], mv = MEASURES[S.measure][1];
+  const all = aggregate(X.rows, g.key, mv);
+  const total = sum(all, a => a.v);
+  X.leaders = all.slice().sort((a, b) => b.v - a.v);
+  const q = S.search.trim().toLowerCase();
+  let list = q ? all.filter(a => (g.name(a.k) + " " + g.cat(a.k)).toLowerCase().includes(q)) : all;
+  sortRows(list, {
+    v: a => a.v, alt: a => (S.measure === "usd" ? a.ctx : a.usd), name: a => g.name(a.k).toLowerCase(), read: a => a.read, write: a => a.ctx - a.read, added: a => a.added,
+    carry: a => (a.added ? a.ctx / a.added : 0), n: a => a.n, sess: a => a.sess.size,
+  }, S.leadSort, S.leadDir);
+  const shown = S.leadAll ? list : list.slice(0, 50);
+  const max = Math.max(1, ...list.map(a => a.v));
+  $("#lead-title").textContent = `Leaders by ${g.label.toLowerCase()} · ${mlabel()} · ${mfmt(total)} total`;
+  const cols = [["", null], [g.label, "name"], [MEASURES[S.measure][0], "v"], ["Share", "v"],
+    [S.measure === "usd" ? "Context tokens" : "API cost", "alt"], ["Cache reads", "read"],
+    ["Writes + uncached", "write"], ["Added", "added"], ["Carry", "carry"], ["Count", "n"], ["Sessions", "sess"]];
+  const head = "<thead><tr>" + cols.map(([t, k], i) => `<th class="${i === 1 ? "name " : ""}${k === S.leadSort && i !== 3 ? "sorted" : ""}" ${k ? `data-sort="${k}"` : ""}>${t}${k === S.leadSort && i !== 3 ? (S.leadDir < 0 ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr></thead>";
+  const body = shown.map((a, i) => {
+    const on = S.focus && S.focus.group === S.group && S.focus.key === a.k;
+    const sh = total ? a.v / total : 0;
+    return `<tr data-key="${esc(a.k)}" class="${on ? "on" : ""}"><td>${i + 1}</td>
+      <td class="name"><div class="nm">${esc(g.name(a.k))}</div>${g.cat(a.k) ? `<div class="sm">${esc(g.cat(a.k))}</div>` : ""}</td>
+      <td>${mfmt(a.v)}</td>
+      <td><div class="share"><div class="track"><div class="fill" style="width:${(a.v / max * 100).toFixed(1)}%"></div></div><span>${pct(sh)}</span></div></td>
+      <td>${S.measure === "usd" ? fmt(a.ctx) : money(a.usd)}</td><td>${fmt(a.read)}</td><td>${fmt(a.ctx - a.read)}</td><td>${fmt(a.added)}</td>
+      <td>${a.added >= 1 ? "×" + (a.ctx / a.added).toFixed(0) : "-"}</td><td>${int(a.n)}</td><td>${a.sess.size}</td></tr>`;
+  }).join("");
+  $("#lead").innerHTML = head + "<tbody>" + body + "</tbody>";
+  const more = $("#lead-more");
+  more.hidden = list.length <= 50;
+  more.textContent = S.leadAll ? "Show top 50" : `Show all ${list.length}`;
+}
+
+function bars(series, selDay) {
+  const max = Math.max(1, ...series.map(s => s[1]));
+  return `<div class="bars">${series.map(([d, v]) => `<div class="${v ? "" : "zero"}${d === selDay ? " sel" : ""}" data-d="${d}" data-v="${v}" style="height:${v ? Math.max(1, v / max * 100).toFixed(1) : 0}%"></div>`).join("")}</div>
+    <div class="axis-row"><span>${shortDate(series[0][0])}</span><span>peak ${mfmt(max)} / day</span><span>${shortDate(series[series.length - 1][0])}</span></div>`;
+}
+
+function hbars(list, nameFn, total, attr) {
+  const max = Math.max(1, ...list.map(a => a.v));
+  return `<div class="hbar">${list.map(a => `<div class="n" title="${esc(nameFn(a.k))}" ${attr ? attr(a) : ""}>${esc(nameFn(a.k))}</div>
+    <div class="track"><div class="fill" style="width:${(a.v / max * 100).toFixed(1)}%"></div></div>
+    <div class="v">${mfmt(a.v)} <span class="sm">${total ? pct(a.v / total) : ""}</span></div>`).join("")}</div>`;
+}
+
+function renderDrill(X) {
+  const el = $("#drill");
+  if (!S.focus) { el.hidden = true; return; }
+  el.hidden = false;
+  const fg = GROUPS[S.focus.group], mv = MEASURES[S.measure][1], fm = focusFn();
+  const mine = X.rows.filter(fm);
+  const dayRows = S.day ? mine.filter(f => DAYS[f[0]] === S.day) : mine;
+  const scopeRows = S.day ? X.rows.filter(f => DAYS[f[0]] === S.day) : X.rows;
+  const tot = sum(dayRows, mv), all = sum(scopeRows, mv);
+  const ctx = sum(dayRows, f => f[4]), added = sum(dayRows, f => f[6]), n = sum(dayRows, f => f[7]);
+  const byDay = new Map();
+  for (const f of mine) byDay.set(DAYS[f[0]], (byDay.get(DAYS[f[0]]) || 0) + mv(f));
+  const series = X.cal.map(d => [d, byDay.get(d) || 0]);
+  const ng = GROUPS[fg.next];
+  const parts = aggregate(dayRows, ng.key, mv).sort((a, b) => b.v - a.v).slice(0, 25);
+  const sess = aggregate(dayRows, GROUPS.session.key, mv).sort((a, b) => b.v - a.v).slice(0, 15);
+  el.innerHTML = `<div class="card-h"><h2>${esc(focusLabel())}${fg.cat(S.focus.key) ? ` <span class="sm">${esc(fg.cat(S.focus.key))}</span>` : ""}</h2>
+      <span class="sm">${S.day ? "on " + shortDate(S.day) : "in the selected range"}</span></div>
+    <div class="stats"><div>${MEASURES[S.measure][0]} <b>${mfmt(tot)}</b> (${pct(all ? tot / all : 0)} of all)</div>
+      ${S.measure === "usd" ? `<div>Context tokens <b>${fmt(ctx)}</b></div>` : `<div>API cost <b>${money(sum(dayRows, f => f[8]))}</b></div>`}
+      <div>Added <b>${fmt(added)}</b></div><div>Carry <b>${added >= 1 ? "×" + (ctx / added).toFixed(0) : "-"}</b></div>
+      <div>Count <b>${int(n)}</b></div><div>Sessions <b>${new Set(dayRows.map(f => f[1])).size}</b></div></div>
+    <h3>By day</h3>${bars(series, S.day)}
+    <div class="cols"><div><h3>By ${ng.label.toLowerCase()}</h3>${parts.length ? hbars(parts, k => ng.name(k), tot) : '<p class="sm">Nothing in range.</p>'}</div>
+    <div><h3>Top sessions</h3>${hbars(sess, k => GROUPS.session.name(k), tot, a => `data-sess="${a.k.slice(2)}" style="cursor:pointer;text-decoration:underline"`)}</div></div>`;
+}
+
+function heatmap(gridEl, legendEl, keys, keyFn, labelFn, rows, cal, onCell) {
+  const mv = MEASURES[S.measure][1];
+  const rIx = new Map(keys.map((k, i) => [k, i]));
+  const cIx = new Map(cal.map((d, i) => [d, i]));
+  const M = keys.map(() => new Float64Array(cal.length));
+  for (const f of rows) {
+    const r = rIx.get(keyFn(f));
+    if (r === undefined) continue;
+    const c = cIx.get(DAYS[f[0]]);
+    if (c !== undefined) M[r][c] += mv(f);
+  }
+  // Diverging scale around the typical (median) active cell, in log space: blue below, gray typical, orange above.
+  const logs = [];
+  for (const row of M) for (const v of row) if (v > 0.5) logs.push(Math.log(v));
+  logs.sort((a, b) => a - b);
+  const L = logs[0], H = logs[logs.length - 1], med = logs.length ? logs[Math.floor((logs.length - 1) / 2)] : 0;
+  const lo = Math.exp(L), hi = logs.length ? Math.exp(H) : 0, typ = Math.exp(med);
+  const CLS = {"-3": "qm3", "-2": "qm2", "-1": "qm1", "0": "q0", "1": "qp1", "2": "qp2", "3": "qp3"};
+  const bin = v => {
+    if (v <= 0.5) return "";
+    const lv = Math.log(v);
+    const t = lv >= med ? (H > med ? (lv - med) / (H - med) : 0) : (med > L ? (lv - med) / (med - L) : 0);
+    const a = Math.abs(t);
+    if (a < 0.15) return CLS["0"];
+    const s = Math.min(3, 1 + Math.floor(((a - 0.15) / 0.85) * 3));
+    return CLS[String(t < 0 ? -s : s)];
+  };
+  const vsTyp = v => { const r = v / typ; return r >= 1 ? `×${r.toFixed(r < 10 ? 1 : 0)} typical` : `${(1 / r).toFixed(1 / r < 10 ? 1 : 0)}× below typical`; };
+  // Fixed cell size for every range; wide ranges scroll with the names pinned.
+  const labelW = 260, cellW = 14;
+  gridEl.style.gridTemplateColumns = `${labelW}px repeat(${cal.length}, ${cellW}px)`;
+  let lastLabel = -99;
+  const axisLabel = (d, i) => {
+    const want = i === 0 || d.slice(8) === "01" || (cal.length <= 45 && new Date(d + "T00:00:00Z").getUTCDay() === 1);
+    if (!want || i - lastLabel < 5) return "";
+    lastLabel = i;
+    return `<span>${shortDate(d)}</span>`;
+  };
+  let html = `<div class="ax corner"></div>` + cal.map((d, i) => `<div class="ax">${axisLabel(d, i)}</div>`).join("");
+  keys.forEach((k, r) => {
+    const t = sum(M[r], v => v);
+    const on = S.focus && keyFn === GROUPS[S.focus.group].key && S.focus.key === k;
+    html += `<div class="rl${on ? " on" : ""}" data-key="${esc(k)}" title="${esc(labelFn(k))}">${esc(labelFn(k))} <span class="t">${mfmt(t)}</span></div>`;
+    html += Array.from(M[r], (v, c) => `<div class="c${v > 0.5 ? " " + bin(v) : ""}${on && S.day === cal[c] ? " sel" : ""}" data-r="${r}" data-c="${c}"></div>`).join("");
+  });
+  gridEl.innerHTML = keys.length ? html : '<p class="sm">No data in range.</p>';
+  // Start at the most recent day whenever the date range changes; keep the reader's position otherwise.
+  const wrap = gridEl.parentElement, calKey = cal[0] + "|" + cal.length;
+  if (wrap.dataset.cal !== calKey) { wrap.dataset.cal = calKey; wrap.scrollLeft = wrap.scrollWidth; }
+  legendEl.innerHTML = hi > 0 ? `<span class="lab">lower ${mfmt(lo)}</span>${["qm3", "qm2", "qm1", "q0", "qp1", "qp2", "qp3"].map(c => `<i class="${c}"></i>`).join("")}<span class="lab">${mfmt(hi)} higher</span>
+    <span class="lab">gray = typical day (${mfmt(typ)})</span><i class="empty"></i><span class="lab">none</span>` : "";
+  gridEl.onmousemove = e => {
+    const t = e.target;
+    if (!t.classList.contains("c")) { hideTip(); return; }
+    const r = +t.dataset.r, c = +t.dataset.c, v = M[r][c], rt = sum(M[r], x => x);
+    showTip(e, `${esc(labelFn(keys[r]))}<br>${shortDate(cal[c])}: <b>${mfmt(v)}</b>${v > 0.5 ? ` · ${vsTyp(v)}` : ""}${rt ? `<br>${pct(v / rt)} of this row` : ""}`);
+  };
+  gridEl.onmouseleave = hideTip;
+  gridEl.onclick = e => {
+    const t = e.target.closest("[data-key], .c");
+    if (!t) return;
+    if (t.classList.contains("c")) onCell(keys[+t.dataset.r], cal[+t.dataset.c]);
+    else onCell(t.dataset.key, null);
+  };
+}
+
+function renderHeatmaps(X) {
+  const g = GROUPS[S.group];
+  const keys = X.leaders.slice(0, 25).map(a => a.k);
+  $("#hm-title").textContent = `${g.label} by day · ${mlabel()}`;
+  heatmap($("#hm"), $("#hm-legend"), keys, g.key, k => g.name(k), X.rows, X.cal, (k, d) => {
+    S.focus = {group: S.group, key: k}; S.day = d; render(); $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
+  });
+  const pk = aggregate(X.rows, GROUPS.project.key, MEASURES[S.measure][1]).sort((a, b) => b.v - a.v).slice(0, 20).map(a => a.k);
+  heatmap($("#hm2"), $("#hm2-legend"), pk, GROUPS.project.key, k => k.slice(2), X.rows, X.cal, (k, d) => {
+    S.focus = {group: "project", key: k}; S.day = d; render(); $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
+  });
+}
+
+function renderSessions(X) {
+  const mv = MEASURES[S.measure][1], fm = focusFn();
+  let rows = fm ? X.rows.filter(fm) : X.rows;
+  let gen = X.gen;
+  if (S.day) { rows = rows.filter(f => DAYS[f[0]] === S.day); gen = gen.filter(r => DAYS[r[0]] === S.day); }
+  const agg = new Map();
+  for (const f of rows) {
+    let a = agg.get(f[1]);
+    if (!a) { a = {s: f[1], v: 0, ctx: 0, usd: 0, sub: 0, out: 0, req: 0}; agg.set(f[1], a); }
+    a.v += mv(f); a.ctx += f[4]; a.usd += f[8]; if (f[2] !== 0) a.sub += f[4];
+  }
+  for (const r of gen) { const a = agg.get(r[1]); if (a) { a.out += r[4]; a.req += r[5]; } }
+  const list = sortRows([...agg.values()].filter(a => a.v > 0.5), {
+    v: a => a.v, last: a => SESS[a.s].last, name: a => SESS[a.s].title.toLowerCase(), project: a => SESS[a.s].project,
+    app: a => SESS[a.s].entry, req: a => a.req, peak: a => SESS[a.s].peak, startup: a => SESS[a.s].startup,
+    out: a => a.out, sub: a => (a.ctx ? a.sub / a.ctx : 0), cmp: a => SESS[a.s].compactions, alt: a => (S.measure === "usd" ? a.ctx : a.usd),
+  }, S.sessSort, S.sessDir);
+  const shown = S.sessAll ? list : list.slice(0, 40);
+  const total = sum(list, a => a.v);
+  $("#sess-title").textContent = `Sessions · ${list.length}${S.focus ? " using " + focusLabel() : ""}${S.day ? " on " + shortDate(S.day) : ""}`;
+  $("#sess-note").textContent = `${MEASURES[S.measure][0]}${S.focus ? " for the focused item" : ""} in the selected range, subagents included. Peak and startup context cover the whole session. Click a session for its context curve.`;
+  const cols = [["", null], ["Last active", "last"], ["Session", "name"], ["Project", "project"], ["App", "app"], ["Requests", "req"],
+    ["Peak context", "peak"], ["Startup", "startup"], [MEASURES[S.measure][0] + (S.focus ? " (focus)" : ""), "v"], ["Share", "v"],
+    [S.measure === "usd" ? "Context tokens" : "API cost", "alt"], ["Output", "out"], ["Subagents", "sub"], ["Compactions", "cmp"]];
+  const head = "<thead><tr>" + cols.map(([t, k], i) => `<th class="${i === 2 ? "name " : ""}${k === S.sessSort && i !== 9 ? "sorted" : ""}" ${k ? `data-ssort="${k}"` : ""}>${t}${k === S.sessSort && i !== 9 ? (S.sessDir < 0 ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr></thead>";
+  const body = shown.map((a, i) => {
+    const s = SESS[a.s];
+    return `<tr data-sess="${a.s}" class="${S.session === a.s ? "on" : ""}"><td>${i + 1}</td><td>${s.last ? new Date(s.last).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "-"}</td>
+      <td class="name"><div class="nm">${esc(s.title)}</div></td><td class="sm" style="text-align:left">${esc(s.project)}</td>
+      <td class="sm">${esc(s.entry)}</td><td>${int(a.req)}</td><td>${fmt(s.peak)}</td><td>${fmt(s.startup)}</td><td>${mfmt(a.v)}</td>
+      <td>${pct(total ? a.v / total : 0)}</td><td>${S.measure === "usd" ? fmt(a.ctx) : money(a.usd)}</td><td>${fmt(a.out)}</td><td>${a.ctx ? pct(a.sub / a.ctx) : "-"}</td><td>${s.compactions}</td></tr>`;
+  }).join("");
+  $("#sess").innerHTML = head + "<tbody>" + body + "</tbody>";
+  const more = $("#sess-more");
+  more.hidden = list.length <= 40;
+  more.textContent = S.sessAll ? "Show top 40" : `Show all ${list.length}`;
+}
+
+function curveSvg(s, width, mk) {
+  const W = Math.max(480, width), H = 220, ml = 56, mr = 14, mt = 10, mb = 26;
+  const n = Math.max(1, s.curve_len - 1);
+  const ymax = Math.max(1, ...s.curve.map(p => p[1]));
+  const x = i => ml + (i / n) * (W - ml - mr), y = v => mt + (1 - v / ymax) * (H - mt - mb);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(t => t * ymax);
+  let g = "";
+  if (mk && mk[8] !== null) {
+    const x0 = x(mk[8]), x1 = x(mk[9] === null ? mk[8] : mk[9]);
+    g += `<rect class="span" x="${x0}" y="${mt}" width="${Math.max(2, x1 - x0)}" height="${H - mt - mb}"/>`;
+  }
+  g += ticks.map(v => `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/><text x="${ml - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join("");
+  const xt = [0, 0.25, 0.5, 0.75, 1].map(t => Math.round(t * n));
+  g += xt.map(i => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`).join("");
+  g += s.compact_at.map(i => `<line class="cmp" x1="${x(i)}" x2="${x(i)}" y1="${mt}" y2="${H - mb}"/>`).join("");
+  const d = s.curve.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join("");
+  return {svg: `<svg width="${W}" height="${H}" role="img" aria-label="Context size per request">${g}<path class="line" d="${d}"/>
+    <line class="hover" id="cv-l" y1="${mt}" y2="${H - mb}" visibility="hidden"/><circle class="dot" id="cv-d" r="4" visibility="hidden"/>
+    <rect id="cv-hit" x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent"/></svg>`, x, y, ml, W, mr, n};
+}
+
+function renderSessionDetail(X) {
+  const el = $("#sdetail");
+  if (S.session === null) { el.hidden = true; return; }
+  el.hidden = false;
+  const s = SESS[S.session], mv = MEASURES[S.measure][1];
+  const mine = X.rows.filter(f => f[1] === S.session);
+  const total = sum(mine, mv);
+  const comps = aggregate(mine, GROUPS.component.key, mv).sort((a, b) => b.v - a.v).slice(0, 15);
+  const threads = aggregate(mine, GROUPS.thread.key, mv).sort((a, b) => b.v - a.v);
+  const thr = e => S.thread === "all" || (S.thread === "main" ? e[2] === 0 : e[2] !== 0);
+  const evs = EV.filter(e => e[1] === S.session && thr(e)).sort((a, b) => (S.measure === "usd" ? b[13] - a[13] : b[7] - a[7])).slice(0, 8);
+  const mk = S.mark !== null && EV[S.mark] && EV[S.mark][1] === S.session ? EV[S.mark] : null;
+  const mkNote = !mk ? "" : `<p class="mark-note">Highlighted: ${itemInline(mk)} · ${fmt(mk[5])} tokens · stayed for ${int(mk[6])} requests · ${fmt(mk[7])} total${mk[8] === null ? " · in a subagent thread, so not on this curve" : ` · requests ${mk[8] + 1} to ${(mk[9] === null ? mk[8] : mk[9]) + 1}`}</p>`;
+  el.innerHTML = `<div class="card-h"><h2>${esc(s.title)}</h2><span class="sm">${esc(s.project)} · ${esc(s.entry)} · ${esc(s.id)}</span></div>
+    <div class="stats"><div>First <b>${s.first ? localTime(s.first) : "-"}</b></div><div>Last <b>${s.last ? localTime(s.last) : "-"}</b></div>
+      <div>Main-thread requests <b>${int(s.req)}</b></div><div>Peak <b>${fmt(s.peak)}</b></div><div>Startup <b>${fmt(s.startup)}</b></div><div>Compactions <b>${s.compactions}</b></div></div>
+    <h3>Context size per request, whole session <span class="sm">(main thread; dashed lines are compactions)</span></h3><div id="cv"></div>${mkNote}
+    ${evs.length ? `<h3>Biggest single items in this session <span class="sm">(click to highlight)</span></h3><div class="table-wrap"><table><tbody>${evs.map(e => `<tr data-ev="${EVI.get(e)}" class="${mk === e ? "on" : ""}">
+      <td class="item">${itemLabel(e)}<div class="sm">${esc(itemWhere(e))} · ${esc(KIND[e[4]])}${e[2] ? " · " + esc(D.scopes[e[2]]) : ""}</div></td>
+      <td>${fmt(e[5])}</td><td>${int(e[6])} req</td><td>${fmt(e[7])}</td><td>${money(e[13])}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    <div class="cols"><div><h3>Top components in range</h3>${hbars(comps, k => GROUPS.component.name(k) + "  (" + GROUPS.component.cat(k) + ")", total)}</div>
+    <div><h3>By thread</h3>${hbars(threads, k => GROUPS.thread.name(k), total)}</div></div>`;
+  const box = $("#cv");
+  const cv = curveSvg(s, box.clientWidth || 900, mk);
+  box.innerHTML = cv.svg;
+  const hit = $("#cv-hit"), ln = $("#cv-l"), dot = $("#cv-d");
+  hit.onmousemove = e => {
+    const r = hit.getBoundingClientRect();
+    const i = Math.round(((e.clientX - r.left) / r.width) * cv.n);
+    let best = s.curve[0];
+    for (const p of s.curve) if (Math.abs(p[0] - i) < Math.abs(best[0] - i)) best = p;
+    ln.setAttribute("x1", cv.x(best[0])); ln.setAttribute("x2", cv.x(best[0])); ln.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", cv.x(best[0])); dot.setAttribute("cy", cv.y(best[1])); dot.setAttribute("visibility", "visible");
+    showTip(e, `Request ${best[0] + 1} of ${s.curve_len}<br>Context <b>${int(best[1])}</b> tokens`);
+  };
+  hit.onmouseleave = () => { hideTip(); ln.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); };
+}
+
+// Prices used for the models in this data, and the check against Claude Code's own running cost.
+function pricingTables() {
+  if (!D.pricing) return "";
+  const P = D.pricing, keys = [...new Set(D.models.map(m => m.replace(/-\d{8}$/, "")))].filter(k => P.per_mtok[k]).sort();
+  const usd = v => "$" + (Number.isInteger(+v) ? String(v) : (+v).toFixed(Math.round(v * 1000) % 10 ? 3 : 2));
+  const prices = `<h3>Prices used <span class="sm">(USD per million tokens, Claude API list prices as of ${esc(P.date)}: <a href="${esc(P.url)}">${esc(P.url)}</a>)</span></h3>
+  <div class="table-wrap"><table class="qa"><thead><tr><th class="name">Model</th><th>Input</th><th>5-min cache write</th><th>1-hour cache write</th><th>Cache read</th><th>Output</th></tr></thead><tbody>
+  ${keys.map(k => `<tr><td class="name">${esc(k)}${P.long_prompt[k] ? ` <span class="sm">(prompts up to ${fmt(P.long_prompt[k][0])}; higher above)</span>` : ""}${P.fast[k] ? ` <span class="sm">(fast mode ${usd(P.fast[k][0])} / ${usd(P.fast[k][1])})</span>` : ""}</td>${P.per_mtok[k].map(v => `<td>${usd(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const cc = D.cost_check;
+  if (!cc || !cc.sessions) return prices;
+  const rows = Object.entries(cc.models).filter(([, v]) => v[0] > 0 || v[4] > 0);
+  const check = `<h3>Check against Claude Code's own cost</h3>
+  <p class="note">Claude Code writes a running cost into ${int(cc.sessions)} of these sessions. Its own token counts, at the prices above, should land on its own dollars; its counts don't split cache writes by duration, so that figure is a range from all 5-minute to all 1-hour writes. Its token counts can differ from the transcripts' because it also counts calls it doesn't write to them (web searches run as separate requests, for example), and some sessions' tallies leave out models the transcripts show.</p>
+  <div class="table-wrap"><table class="qa"><thead><tr><th class="name">Model</th><th>Claude Code's cost</th><th>Its tokens at these prices</th><th>Claude Code's tokens</th><th>Transcript tokens, same sessions</th><th>This report's cost, same sessions</th></tr></thead><tbody>
+  ${rows.map(([m, v]) => `<tr><td class="name">${esc(m)}</td><td>${v[0] ? money(v[0] * 1e6) : "-"}</td><td>${v[2] ? `${money(v[2] * 1e6)} to ${money(v[3] * 1e6)}` : "-"}</td><td>${v[1] ? fmt(v[1]) : "-"}</td><td>${v[5] ? fmt(v[5]) : "-"}</td><td>${v[4] ? money(v[4] * 1e6) : "-"}</td></tr>`).join("")}</tbody></table></div>`;
+  return prices + check;
+}
+
+function renderMethod() {
+  const q = D.qa, p = D.params;
+  const rows = [
+    ["Transcript files read (main sessions)", int(q.files_main || 0)],
+    ["Transcript files read (subagents)", int(q.files_subagent || 0)],
+    ["Lines parsed", int(q.lines || 0)],
+    ["Assistant lines", int(q.assistant_lines || 0)],
+    ["API requests after de-duplication by requestId", int(q.requests || 0)],
+    ["Requests repeated in forked or resumed transcripts (counted once)", int(q.requests_copied || 0)],
+    ["Synthetic or empty responses skipped", int((q.skipped_synthetic || 0) + (q.skipped_zero_context || 0))],
+    ["Lines whose usage differed from the first line of their request", int(q.usage_mismatch_lines || 0)],
+    ["Context segments (thread starts + compactions)", int(q.segments || 0)],
+    ["Compactions", int(q.compactions || 0)],
+    ["Steps where growth exceeded the estimate cap (excess unattributed)", int(q.capped_steps || 0)],
+    ["Steps where context shrank without a compaction", int(q.shrink_steps || 0) + " (" + fmt(q.shrink_tokens || 0) + " tokens)"],
+    ["Unattributed share of context tokens", pct(q.unattributed_share || 0)],
+    ["Single-item totals as a share of component totals", pct(q.item_match || 0)],
+    ["Single items kept for this page", int(q.items_kept || 0)],
+    ["Measured characters per token (median, " + int(q.calibration_samples || 0) + " steps)", q.calibration_chars_per_token ? q.calibration_chars_per_token.toFixed(2) : "-"],
+    ["Totals: cache reads / cache writes / uncached input", `${int(q.total_cache_read)} / ${int(q.total_cache_write)} / ${int(q.total_input)}`],
+    ["Totals: output tokens", int(q.total_output)],
+    ["Totals: API cost at list prices (all days)", money((q.total_usd || 0) * 1e6)],
+    ["Cost: component totals as a share of request totals", pct(q.usd_match || 0)],
+    ["Cost: single-item totals as a share of component totals", pct(q.item_usd_match || 0)],
+    ["Requests with the API's own thinking-token count", `${int(q.thinking_recorded || 0)} of ${int((q.thinking_recorded || 0) + (q.thinking_estimated || 0))}`],
+    ["Declined attempts before a fallback: billed / not billed", `${int(q.refused_billed || 0)} / ${int(q.refused_unbilled || 0)}`],
+    ["Models without a price (not costed)", q.unpriced_models || "none"],
+    ["Price check: models whose Claude Code cost falls in the repriced range", `${int(q.price_check_models_in_range || 0)} of ${int(q.price_check_models || 0)}`],
+  ];
+  $("#method").innerHTML = `<h2>How this was computed</h2>
+  <p class="note">Generated by <code>${esc(D.script)}</code> from <code>${esc(D.source)}</code>. Everything stays on this machine; the page loads nothing from the network. ${D.redacted ? "Prompt, message and tool-argument text was left out of this report (<code>--redact</code>)." : "Prompt, message and tool-argument text starts hidden on every load; <b>Show text</b> in the bar reveals it."}</p>
+  <ol>
+    <li><b>Read every transcript.</b> Main sessions are <code>&lt;project&gt;/&lt;session&gt;.jsonl</code> (CLI, desktop and IDE all write here); subagents are <code>&lt;session&gt;/subagents/agent-*.jsonl</code>, typed by their <code>.meta.json</code>.</li>
+    <li><b>Count each API request once.</b> Claude Code writes one line per content block, each repeating the request's usage, so lines are de-duplicated by <code>requestId</code>. Requests copied into a forked or resumed transcript are counted only in the first file (files are processed oldest first).</li>
+    <li><b>Exact per request:</b> context size = <code>input_tokens + cache_creation_input_tokens + cache_read_input_tokens</code>, plus <code>output_tokens</code>. The tiles and every total on this page sum these, so they match the API's own numbers.</li>
+    <li><b>Estimated split:</b> each thread is replayed in order, tracking what is in context. Between two requests the context grows. The previous response's exact output tokens are credited to its text and tool calls (sized by characters) with <b>Thinking</b> sized by the API's own thinking-token count where the transcript records it, and otherwise taking the rest, because thinking text is not stored. The remaining growth is split across the blocks that arrived since (tool results, prompts, attachments, reminders) in proportion to their characters. Images count as ${fmt(p.image_chars / p.cpt)} tokens and each tool schema loaded by ToolSearch as ${fmt(p.tool_ref_chars / p.cpt)}. Growth beyond ${p.cap}x the character estimate goes to <b>Unattributed</b>.</li>
+    <li><b>Session start:</b> the system prompt is sized from Claude Code's prompt snapshot; visible startup blocks (CLAUDE.md and memory, MCP server instructions, deferred tool names, skill and agent lists) by characters. The rest of the first request is <b>Tool definitions + other unlogged</b>, since tool schemas are not written to transcripts.</li>
+    <li><b>Compaction:</b> at a compact boundary everything except the system prompt and tool definitions leaves context; the summary and re-injected blocks enter, and any other size at the next request is <b>Preserved recent messages</b>. If context shrinks without a boundary (rewinds, cleared results), existing items are scaled down to fit.</li>
+    <li><b>Crediting:</b> every request's context tokens are credited to each item in context at that moment, so an item's total is its size times the number of requests it stayed for. <b>Carry</b> is that multiple. Items already in context take the request's cache reads first; new items take the cache writes.</li>
+    <li><b>Pricing:</b> each request is priced from its own usage at Claude API list prices: uncached input, 5-minute and 1-hour cache writes, cache reads and output, each at the rate of the model that ran it, including Haiku 5.5's long-prompt rates, fast mode and US-only inference where the request records them. Web searches add ${money((D.pricing ? D.pricing.web_search : 0.01) * 1e9)} per 1,000. A declined attempt that a fallback model then answered is billed when it had already produced output. Within a request, cache reads go to the content already in context first and the rest of the context pays the write or uncached rate; output goes to the thinking, text and tool calls that produced it. Component costs add up to the request totals.</li>
+    <li><b>Single items:</b> each block (one tool output or call, prompt, attachment, thinking block) is followed from the request it enters context until a compaction or the end of its session, and scaled down with everything else when context shrinks. Its total is its size times the requests it stayed; across all items these totals add up to the component totals above. The page keeps the ${p.events_per_day} largest per day and the ${p.events_per_comp} largest per component detail; smaller ones count in the totals only.</li>
+    <li><b>Where to focus:</b> large tool outputs are single outputs of ${fmt(p.big_tokens)}+ tokens. Repeated reads are files read 3 or more times in the range. Loaded but rarely used compares MCP server instructions, deferred tool names and skill-list entries with use in the same range (used in under 10% of the sessions they loaded in). A cache rebuild is a request that wrote at least half of a ${fmt(p.rebuild_min)}+ token context to the cache, other than a thread's first request or the one after a compaction; its cause is the pause since the thread's previous request, or a model switch.</li>
+    <li><b>Labels:</b> day is the local date of the request; project is the session's working directory; MCP connectors are named from their instructions where possible. Details beyond the top ${p.detail_keep} per component fold into <b>(other)</b>. Characters per token used for estimates: ${p.cpt}.</li>
+  </ol>
+  <h3>Caveats</h3>
+  <ul>
+    <li>Per-request totals are exact; the split across items is an estimate, best for large items and rough for small ones.</li>
+    <li>Costs are Claude API list prices: no batch, priority-tier, volume or negotiated discounts, and Amazon Bedrock and Google Cloud price separately. On a subscription plan this is what the same use would cost on the API; how plan limits weigh tokens is not documented.</li>
+    <li>Requests Claude Code makes outside the transcript are not counted or priced: web searches run as separate requests, and other background calls may too. The price check below shows the gap. Transcripts older than <code>cleanupPeriodDays</code> are deleted, so history ends there.</li>
+  </ul>
+  ${pricingTables()}
+  <h3>Checks from this run</h3>
+  <table class="qa"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function init() {
+  $("#sub").textContent = `Local transcripts in ${D.source} · ${DAYS[0] || "-"} to ${DAYS[DAYS.length - 1] || "-"} · generated ${D.generated.replace("T", " ")}`;
+  $("#range").innerHTML = [[7, "7d"], [14, "14d"], [30, "30d"], [90, "90d"], ["all", "All"]].map(([v, t]) => `<button data-range="${v}" class="${String(v) === String(S.range) ? "on" : ""}">${t}</button>`).join("");
+  const entries = [...new Set(SESS.map(s => s.entry))].sort();
+  $("#app").innerHTML = `<option value="">All</option>` + entries.map(e => `<option>${esc(e)}</option>`).join("");
+  const projects = [...new Set(SESS.map(s => s.project))].sort();
+  $("#project").innerHTML = `<option value="">All</option>` + projects.map(e => `<option>${esc(e)}</option>`).join("");
+  $("#group").innerHTML = Object.entries(GROUPS).map(([k, g]) => `<option value="${k}">${g.label}</option>`).join("");
+  $("#measure").innerHTML = Object.entries(MEASURES).map(([k, m]) => `<option value="${k}">${m[0]}</option>`).join("");
+  $("#range").onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    S.range = b.dataset.range === "all" ? "all" : +b.dataset.range;
+    [...$("#range").children].forEach(x => x.classList.toggle("on", x === b));
+    render();
+  };
+  $("#app").onchange = e => { S.app = e.target.value; render(); };
+  $("#project").onchange = e => { S.project = e.target.value; render(); };
+  $("#thread").onchange = e => { S.thread = e.target.value; render(); };
+  $("#group").onchange = e => { S.group = e.target.value; S.search = ""; $("#search").value = ""; render(); };
+  $("#measure").onchange = e => { S.measure = e.target.value; render(); };
+  $("#search").oninput = e => { S.search = e.target.value; render(); };
+  $("#chips").onclick = e => {
+    const k = e.target.dataset.clear; if (!k) return;
+    if (k === "focus") { S.focus = null; S.day = null; S.card = null; } else if (k === "day") S.day = null; else S.session = null;
+    render();
+  };
+  $("#ikind").innerHTML = `<option value="all">All kinds</option>` + KIND.map(k => `<option value="${esc(k)}">${esc(k[0].toUpperCase() + k.slice(1))}</option>`).join("");
+  $("#imin").innerHTML = [[0, "Any size"], [1000, "1K+ tokens"], [5000, "5K+ tokens"], [20000, "20K+ tokens"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  $("#ikind").onchange = e => { S.ikind = e.target.value; render(); };
+  $("#imin").onchange = e => { S.imin = +e.target.value; render(); };
+  $("#isearch").oninput = e => { S.isearch = e.target.value; render(); };
+  $("#items-more").onclick = () => { S.itemsAll = !S.itemsAll; render(); };
+  $("#focus-more").onclick = () => { S.focusMore = !S.focusMore; render(); };
+  $("#focus-note").onclick = e => { if (e.target.closest("[data-basis]")) { S.basis = S.basis === "usd" ? "tok" : "usd"; render(); } };
+  $("#sizes-more").onclick = () => { S.sizesAll = !S.sizesAll; render(); };
+  $("#sizes").onclick = e => {
+    const tr = e.target.closest("tr[data-tool]"); if (!tr) return;
+    const k = tr.dataset.tool;
+    S.focus = k.startsWith("d:") ? {group: "detail", key: k} : {group: "component", key: k};
+    S.day = null; render();
+    $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
+  };
+  const openSession = (sess, ev) => {
+    S.session = sess; S.mark = ev; render();
+    $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"});
+  };
+  $("#focus").onclick = e => {
+    const b = e.target.closest("[data-dig]"); if (!b) return;
+    const card = CARDS.find(c => c.id === b.dataset.dig); if (!card) return;
+    S.card = card.id;
+    const target = card.dig ? card.dig() : "#fpanel";
+    render();
+    $(target).scrollIntoView({behavior: "smooth", block: "start"});
+  };
+  $("#fpanel").onclick = e => {
+    if (e.target.closest("[data-close]")) { S.card = null; render(); return; }
+    const tr = e.target.closest("tr[data-sess]"); if (tr) openSession(+tr.dataset.sess, null);
+  };
+  const st = $("#showtext");
+  st.checked = false;
+  if (D.redacted) { st.disabled = true; $("#showtext-l").title = "Text was left out with --redact"; }
+  st.onchange = e => { S.showText = e.target.checked; S.revealed.clear(); render(); };
+  $("#items").onclick = e => {
+    if (toggleReveal(e.target)) return;
+    const th = e.target.closest("th[data-isort]");
+    if (th) { const k = th.dataset.isort; S.itemDir = S.itemSort === k ? -S.itemDir : -1; S.itemSort = k; render(); return; }
+    const tr = e.target.closest("tr[data-ev]"); if (!tr) return;
+    openSession(EV[+tr.dataset.ev][1], +tr.dataset.ev);
+  };
+  $("#sdetail").onclick = e => {
+    if (toggleReveal(e.target)) return;
+    const tr = e.target.closest("tr[data-ev]"); if (!tr) return;
+    S.mark = S.mark === +tr.dataset.ev ? null : +tr.dataset.ev; render();
+  };
+  $("#lead").onclick = e => {
+    const th = e.target.closest("th[data-sort]");
+    if (th) { const k = th.dataset.sort; S.leadDir = S.leadSort === k ? -S.leadDir : (k === "name" ? 1 : -1); S.leadSort = k; render(); return; }
+    const tr = e.target.closest("tr[data-key]"); if (!tr) return;
+    S.focus = {group: S.group, key: tr.dataset.key}; S.day = null; render();
+    $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
+  };
+  $("#lead-more").onclick = () => { S.leadAll = !S.leadAll; render(); };
+  $("#sess-more").onclick = () => { S.sessAll = !S.sessAll; render(); };
+  $("#sess").onclick = e => {
+    const th = e.target.closest("th[data-ssort]");
+    if (th) { const k = th.dataset.ssort; S.sessDir = S.sessSort === k ? -S.sessDir : (["name", "project", "app"].includes(k) ? 1 : -1); S.sessSort = k; render(); return; }
+    const tr = e.target.closest("tr[data-sess]"); if (!tr) return;
+    S.session = +tr.dataset.sess; render();
+    $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"});
+  };
+  $("#drill").onclick = e => {
+    const t = e.target.closest("[data-sess]");
+    if (t) { S.session = +t.dataset.sess; render(); $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"}); return; }
+    const b = e.target.closest(".bars div");
+    if (b) { S.day = S.day === b.dataset.d ? null : b.dataset.d; render(); }
+  };
+  $("#drill").onmousemove = e => {
+    const b = e.target.closest(".bars div");
+    if (b) showTip(e, `${shortDate(b.dataset.d)}: <b>${fmt(+b.dataset.v)}</b>`); else hideTip();
+  };
+  $("#drill").onmouseleave = hideTip;
+  let rt;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+  renderMethod();
+  render();
+}
+init();
+</script>
+</body>
+</html>
