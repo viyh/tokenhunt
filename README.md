@@ -34,6 +34,8 @@ To skip the model turn, run the launcher from a clone of this repo, in a termina
 bash plugins/tokenhunt/scripts/tokenhunt.sh --open
 ```
 
+In the report, **Find** (or `/`) jumps to a component, file, command, session or project, and the address bar keeps the current view, so a reload or a bookmark returns to it. Changes compare the selected range with the period of the same length before it.
+
 Without `--out-dir`, it writes to `~/.cache/tokenhunt/`. Add `--days N` to count only the last N days, or `--redact` to leave prompt, message and tool-argument text out of the report data.
 
 ## Hidden text

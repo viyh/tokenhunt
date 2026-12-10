@@ -146,6 +146,26 @@ svg .pick { stroke: var(--ring); stroke-width: 2; }
 .rq-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .pill { font: inherit; font-size: 13px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 .pill:disabled { color: var(--ink-2); cursor: default; opacity: .6; }
+.dl { font-size: 13px; font-weight: 500; color: var(--ink-2); margin-left: 6px; }
+.spark { display: block; }
+.spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+.tree { position: relative; height: 340px; margin-top: 8px; }
+.tl { position: absolute; background: color-mix(in srgb, var(--sc) 28%, var(--surface)); border-top: 3px solid var(--sc); border-radius: 3px; overflow: hidden; cursor: pointer; padding: 2px 6px; font-size: 12px; line-height: 1.3; }
+.tl:hover, .tl.on { outline: 2px solid var(--ring); outline-offset: -1px; z-index: 1; }
+.tl .tn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl .tv { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tg { position: absolute; height: 18px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tg span { font-weight: 400; color: var(--ink-2); }
+.crumbs { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.crumbs .link { padding: 0; }
+.crumbs .sep { color: var(--ink-2); }
+.find { position: relative; }
+.find input { width: 200px; }
+.find-list { position: absolute; top: calc(100% + 4px); left: 0; width: 380px; max-width: 90vw; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); z-index: 20; max-height: 420px; overflow-y: auto; }
+.fi { padding: 6px 10px; cursor: pointer; }
+.fi.on, .fi:hover { background: var(--surface-2); }
+#method summary { cursor: pointer; }
+#method summary h2 { display: inline; }
 .tog { cursor: pointer; }
 .tog input { margin: 0; accent-color: var(--accent); }
 .lbl { display: flex; gap: 8px; align-items: flex-start; }
@@ -170,6 +190,7 @@ button.eye:hover { color: var(--ink); border-color: var(--ink-2); }
     <label>Group by <select id="group"></select></label>
     <label>Measure <select id="measure"></select></label>
     <label class="tog" id="showtext-l"><input type="checkbox" id="showtext" autocomplete="off"> Show text</label>
+    <span class="find"><input id="find" type="search" placeholder="Find   /" autocomplete="off" aria-label="Find a component, file, command, session or project"><div id="find-list" class="find-list" hidden></div></span>
     <span id="chips"></span>
   </div>
 </nav>
@@ -181,6 +202,11 @@ button.eye:hover { color: var(--ink); border-color: var(--ink-2); }
   </section>
   <section class="card" id="fpanel" hidden></section>
   <section class="kpis" id="kpis"></section>
+  <section class="card" id="tree-sec">
+    <div class="card-h"><h2 id="tree-title"></h2><div class="legend" id="tree-legend"></div></div>
+    <p class="note">Each tile is a component, sized by the selected measure in the selected range and grouped by category. Hover for the exact value; click a tile or a category name to drill in.</p>
+    <div id="tree" class="tree"></div>
+  </section>
   <section class="card">
     <div class="card-h"><h2 id="hm-title"></h2><div class="legend" id="hm-legend"></div></div>
     <p class="note">Top 25 rows by the selected measure, one column per day. Blue is below the typical active day on this map, gray is typical, orange is above (log scale; the colors stay distinguishable with red-green or blue-yellow color blindness). Hover for the exact value; click a cell to drill into that row on that day.</p>
@@ -206,7 +232,7 @@ button.eye:hover { color: var(--ink); border-color: var(--ink-2); }
   </section>
   <section class="card">
     <div class="card-h"><h2 id="lead-title"></h2><input id="search" type="search" placeholder="Filter names"></div>
-    <p class="note">A row's total is its size times the number of requests it stayed in context. <b>Carry</b> is that multiple. Click a row to drill in; click a column to sort.</p>
+    <p class="note" id="lead-note"></p>
     <div class="table-wrap"><table id="lead"></table></div>
     <button id="lead-more" class="link"></button>
   </section>
@@ -333,8 +359,25 @@ function scope() {
   const dayOk = DAYS.map(d => d >= from);
   const sessOk = SESS.map(s => (!S.app || s.entry === S.app) && (!S.project || s.project === S.project));
   const thr = S.thread;
-  const pass = f => dayOk[f[0]] && sessOk[f[1]] && (thr === "all" || (thr === "main" ? f[2] === 0 : f[2] !== 0));
-  return {from, cal: calendar(from, lastDay), pass};
+  const thrOk = f => thr === "all" || (thr === "main" ? f[2] === 0 : f[2] !== 0);
+  const pass = f => dayOk[f[0]] && sessOk[f[1]] && thrOk(f);
+  const X = {from, cal: calendar(from, lastDay), pass};
+  // The period of the same length just before, for changes; only when the data reaches into it.
+  if (S.range !== "all") {
+    const pFrom = addDays(from, -S.range), pTo = addDays(from, -1);
+    if (DAYS.length && pTo >= DAYS[0]) {
+      const pOk = DAYS.map(d => d >= pFrom && d <= pTo);
+      X.prevPass = f => pOk[f[0]] && sessOk[f[1]] && thrOk(f);
+      X.prevLabel = `previous ${S.range} days${pFrom < DAYS[0] ? " (data starts " + shortDate(DAYS[0]) + ")" : ""}`;
+    }
+  }
+  return X;
+}
+// Change against the previous period: "+12%", "-8%", or "new".
+function change(cur, prev) {
+  if (!(prev > 0)) return cur > 0 ? "new" : "";
+  const r = cur / prev - 1;
+  return Math.abs(r) < 0.005 ? "0%" : (r > 0 ? "+" : "-") + Math.round(Math.abs(r) * 100).toLocaleString() + "%";
 }
 const focusFn = () => (S.focus ? (f => GROUPS[S.focus.group].key(f) === S.focus.key) : null);
 const focusLabel = () => (S.focus ? GROUPS[S.focus.group].name(S.focus.key) : "");
@@ -343,9 +386,11 @@ function render() {
   const X = scope();
   X.rows = D.facts.filter(X.pass);
   X.gen = D.gen.filter(X.pass);
+  if (X.prevPass) X.prev = {rows: D.facts.filter(X.prevPass), gen: D.gen.filter(X.prevPass)};
   renderChips();
   renderFocus(X);
   renderKpis(X);
+  renderTree(X);
   renderItems(X);
   renderSizes(X);
   renderLead(X);
@@ -353,6 +398,7 @@ function render() {
   renderHeatmaps(X);
   renderSessions(X);
   renderSessionDetail(X);
+  saveHash();
 }
 
 function renderChips() {
@@ -615,6 +661,93 @@ function renderSizes(X) {
   more.textContent = S.sizesAll ? "Show top 15" : `Show all ${list.length}`;
 }
 
+// Squarified treemap layout: items (largest first, with v) into the rectangle x, y, w, h.
+function squarify(items, x, y, w, h) {
+  const out = [], rest = items.filter(a => a.v > 0);
+  const total = sum(rest, a => a.v);
+  if (!total || w <= 1 || h <= 1) return out;
+  const scale = (w * h) / total;
+  const worst = (row, len) => {
+    const s = sum(row, a => a.v * scale), mx = Math.max(...row.map(a => a.v * scale)), mn = Math.min(...row.map(a => a.v * scale));
+    return Math.max((len * len * mx) / (s * s), (s * s) / (len * len * mn));
+  };
+  const lay = row => {
+    const s = sum(row, a => a.v * scale);
+    if (w >= h) {
+      const cw = s / h;
+      let yy = y;
+      for (const a of row) { const hh = (a.v * scale) / cw; out.push({a, x, y: yy, w: cw, h: hh}); yy += hh; }
+      x += cw; w -= cw;
+    } else {
+      const rh = s / w;
+      let xx = x;
+      for (const a of row) { const ww = (a.v * scale) / rh; out.push({a, x: xx, y, w: ww, h: rh}); xx += ww; }
+      y += rh; h -= rh;
+    }
+  };
+  let row = [];
+  while (rest.length) {
+    const len = Math.min(w, h), a = rest[0];
+    if (!row.length || worst([...row, a], len) <= worst(row, len)) { row.push(a); rest.shift(); }
+    else { lay(row); row = []; }
+  }
+  if (row.length) lay(row);
+  return out;
+}
+
+let TREE = [];
+function renderTree(X) {
+  const el = $("#tree"), mv = MEASURES[S.measure][1];
+  const W = el.clientWidth || 1000, H = el.clientHeight || 340;
+  const comps = aggregate(X.rows, GROUPS.component.key, mv).filter(a => a.v > 0);
+  const total = sum(comps, a => a.v);
+  $("#tree-title").textContent = `Where it goes · ${mlabel()} · ${mfmt(total)}`;
+  TREE = [];
+  if (!(total > 0)) { el.innerHTML = '<p class="sm">Nothing in range.</p>'; $("#tree-legend").innerHTML = ""; return; }
+  const byCat = new Map();
+  for (const a of comps) {
+    const c = GROUPS.component.cat(a.k);
+    if (!byCat.has(c)) byCat.set(c, {k: c, v: 0, kids: []});
+    const b = byCat.get(c); b.v += a.v; b.kids.push(a);
+  }
+  const cats = [...byCat.values()].sort((a, b) => b.v - a.v);
+  const slot = c => catSlot(c) + 1;
+  let html = "";
+  for (const r of squarify(cats, 0, 0, W, H)) {
+    const cat = r.a, k = slot(cat.k), head = r.h > 70 && r.w > 90 ? 18 : 0;
+    if (head) html += `<div class="tg" data-cat="${esc(cat.k)}" style="left:${(r.x + 2).toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${Math.max(0, r.w - 4).toFixed(1)}px">${esc(cat.k)} <span>${mfmt(cat.v)} · ${pct(cat.v / total)}</span></div>`;
+    // Components under 0.2% of the total fold into one tile per category.
+    const kids = cat.kids.sort((a, b) => b.v - a.v), min = total * 0.002;
+    const big = kids.filter(a => a.v >= min), small = kids.filter(a => a.v < min);
+    if (small.length) big.push({k: "g:" + cat.k, v: sum(small, a => a.v), fold: small.length});
+    for (const t of squarify(big, r.x, r.y + head, r.w, r.h - head)) {
+      const a = t.a, x = t.x + 1, y = t.y + 1, w = Math.max(0, t.w - 2), h = Math.max(0, t.h - 2);
+      const name = a.fold ? `${a.fold} smaller ${cat.k.toLowerCase()} component${a.fold === 1 ? "" : "s"}` : GROUPS.component.name(a.k);
+      const on = S.focus && ((S.focus.group === "component" && !a.fold && S.focus.key === a.k) || (S.focus.group === "category" && S.focus.key === "g:" + cat.k));
+      TREE.push({k: a.k, name, cat: cat.k, v: a.v});
+      html += `<div class="tl s${k}${on ? " on" : ""}" data-t="${TREE.length - 1}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px">${w > 54 && h > 30 ? `<div class="tn">${esc(name)}</div><div class="tv">${mfmt(a.v)}</div>` : ""}</div>`;
+    }
+  }
+  el.innerHTML = html;
+  const bySlot = new Map();
+  for (const c of cats) bySlot.set(slot(c.k), (bySlot.get(slot(c.k)) || 0) + c.v);
+  $("#tree-legend").innerHTML = [...bySlot].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<i class="s${k}"></i><span class="lab">${esc(CAT_NAMES[k - 1])} ${pct(v / total)}</span>`).join("");
+  el.onmousemove = e => {
+    const t = e.target.closest("[data-t]");
+    if (!t) { hideTip(); return; }
+    const o = TREE[+t.dataset.t];
+    showTip(e, `${esc(o.name)} <span class="sm">${esc(o.cat)}</span><br><b>${mfmt(o.v)}</b> · ${pct(o.v / total)} of the total`);
+  };
+  el.onmouseleave = hideTip;
+  el.onclick = e => {
+    const t = e.target.closest("[data-t]"), h = e.target.closest("[data-cat]");
+    if (!t && !h) return;
+    const k = t ? TREE[+t.dataset.t].k : "g:" + h.dataset.cat;
+    S.focus = {group: k.startsWith("g:") ? "category" : "component", key: k}; S.day = null; hideTip(); render();
+    $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
+  };
+}
+
 function renderKpis(X) {
   const g = X.gen;
   const req = sum(g, r => r[5]), ctx = sum(g, r => r[6]), cr = sum(g, r => r[7]), cw = sum(g, r => r[8]), inp = sum(g, r => r[9]), out = sum(g, r => r[4]);
@@ -626,13 +759,19 @@ function renderKpis(X) {
   const fctx = sum(X.rows, f => f[4]);
   const usdIn = sum(g, r => r[10]), usdOut = sum(g, r => r[11]), usdAll = sum(g, reqUsd);
   const active = new Set(g.map(r => r[0])).size;
+  const P = X.prev ? X.prev.gen : null, pActive = P ? new Set(P.map(r => r[0])).size : 0;
+  const dl = (cur, fn, f) => {
+    if (!P) return "";
+    const pv = fn(P), c = change(cur, pv);
+    return c ? ` <small class="dl" title="${esc(`${X.prevLabel}: ${f(pv)}`)}">${c}</small>` : "";
+  };
   const tiles = [
-    ["API cost", money(usdAll), `input ${money(usdIn)} · output ${money(usdOut)}`,
+    ["API cost", money(usdAll) + dl(usdAll, P => sum(P, reqUsd), money), `input ${money(usdIn)} · output ${money(usdOut)}`,
       `Claude API list prices as of ${D.pricing ? D.pricing.date : "-"}`],
-    ["Per active day", money(active ? usdAll / active : 0), `${active} days with requests`],
-    ["API requests", int(req), `${sessIds.size} sessions with activity`],
-    ["Context tokens", fmt(ctx), `cache reads ${fmt(cr)} · writes ${fmt(cw)} · uncached ${fmt(inp)}`],
-    ["Output tokens", fmt(out), "text, tool calls and thinking"],
+    ["Per active day", money(active ? usdAll / active : 0) + dl(active ? usdAll / active : 0, P => (pActive ? sum(P, reqUsd) / pActive : 0), money), `${active} days with requests`],
+    ["API requests", int(req) + dl(req, P => sum(P, r => r[5]), int), `${sessIds.size} sessions with activity`],
+    ["Context tokens", fmt(ctx) + dl(ctx, P => sum(P, r => r[6]), fmt), `cache reads ${fmt(cr)} · writes ${fmt(cw)} · uncached ${fmt(inp)}`],
+    ["Output tokens", fmt(out) + dl(out, P => sum(P, r => r[4]), fmt), "text, tool calls and thinking"],
     ["Median startup context", fmt(med), "first request of a session"],
     ["Average carry", "×" + (added ? (fctx / added).toFixed(0) : "-"), "requests a token stays in context"],
     ["Subagent share", pct(ctx ? subCtx / ctx : 0), "of context tokens"],
@@ -650,17 +789,25 @@ function renderLead(X) {
   const all = aggregate(X.rows, g.key, mv);
   const total = sum(all, a => a.v);
   X.leaders = all.slice().sort((a, b) => b.v - a.v);
+  const prev = X.prev ? new Map(aggregate(X.prev.rows, g.key, mv).map(a => [a.k, a.v])) : null;
+  for (const a of all) a.chg = !prev ? null : prev.get(a.k) > 0 ? a.v / prev.get(a.k) - 1 : (a.v > 0 ? Infinity : 0);
   const q = S.search.trim().toLowerCase();
   let list = q ? all.filter(a => (g.name(a.k) + " " + g.cat(a.k)).toLowerCase().includes(q)) : all;
   sortRows(list, {
     v: a => a.v, alt: a => (S.measure === "usd" ? a.ctx : a.usd), name: a => g.name(a.k).toLowerCase(), read: a => a.read, write: a => a.ctx - a.read, added: a => a.added,
-    carry: a => (a.added ? a.ctx / a.added : 0), n: a => a.n, sess: a => a.sess.size,
+    carry: a => (a.added ? a.ctx / a.added : 0), n: a => a.n, sess: a => a.sess.size, chg: a => (a.chg === null ? -Infinity : a.chg),
   }, S.leadSort, S.leadDir);
   const shown = S.leadAll ? list : list.slice(0, 50);
+  // Daily series of the shown rows, for the trend column.
+  const cIx = new Map(X.cal.map((d, i) => [d, i])), ser = new Map(shown.map(a => [a.k, new Float64Array(X.cal.length)]));
+  for (const f of X.rows) {
+    const sr = ser.get(g.key(f));
+    if (sr) { const c = cIx.get(DAYS[f[0]]); if (c !== undefined) sr[c] += mv(f); }
+  }
   const max = Math.max(1, ...list.map(a => a.v));
   $("#lead-title").textContent = `Leaders by ${g.label.toLowerCase()} · ${mlabel()} · ${mfmt(total)} total`;
-  const cols = [["", null], [g.label, "name"], [MEASURES[S.measure][0], "v"], ["Share", "v"],
-    [S.measure === "usd" ? "Context tokens" : "API cost", "alt"], ["Cache reads", "read"],
+  const cols = [["", null], [g.label, "name"], [MEASURES[S.measure][0], "v"], ["Share", "v"], ["Trend", null],
+    ...(prev ? [["Change", "chg"]] : []), [S.measure === "usd" ? "Context tokens" : "API cost", "alt"], ["Cache reads", "read"],
     ["Writes + uncached", "write"], ["Added", "added"], ["Carry", "carry"], ["Count", "n"], ["Sessions", "sess"]];
   const head = "<thead><tr>" + cols.map(([t, k], i) => `<th class="${i === 1 ? "name " : ""}${k === S.leadSort && i !== 3 ? "sorted" : ""}" ${k ? `data-sort="${k}"` : ""}>${t}${k === S.leadSort && i !== 3 ? (S.leadDir < 0 ? " ↓" : " ↑") : ""}</th>`).join("") + "</tr></thead>";
   const body = shown.map((a, i) => {
@@ -670,13 +817,26 @@ function renderLead(X) {
       <td class="name"><div class="nm">${esc(g.name(a.k))}</div>${g.cat(a.k) ? `<div class="sm">${esc(g.cat(a.k))}</div>` : ""}</td>
       <td>${mfmt(a.v)}</td>
       <td><div class="share"><div class="track"><div class="fill" style="width:${(a.v / max * 100).toFixed(1)}%"></div></div><span>${pct(sh)}</span></div></td>
+      ${spark(ser.get(a.k), X.cal)}${prev ? `<td title="${esc(X.prevLabel + ": " + mfmt(prev.get(a.k) || 0))}">${a.chg === Infinity ? "new" : change(a.v, prev.get(a.k))}</td>` : ""}
       <td>${S.measure === "usd" ? fmt(a.ctx) : money(a.usd)}</td><td>${fmt(a.read)}</td><td>${fmt(a.ctx - a.read)}</td><td>${fmt(a.added)}</td>
       <td>${a.added >= 1 ? "×" + (a.ctx / a.added).toFixed(0) : "-"}</td><td>${int(a.n)}</td><td>${a.sess.size}</td></tr>`;
   }).join("");
   $("#lead").innerHTML = head + "<tbody>" + body + "</tbody>";
+  $("#lead-note").textContent = `A row's total is its size times the number of requests it stayed in context. Carry is that multiple. Trend is the selected measure per day${prev ? `; change compares with the ${X.prevLabel}` : ""}. Click a row to drill in; click a column to sort.`;
   const more = $("#lead-more");
   more.hidden = list.length <= 50;
   more.textContent = S.leadAll ? "Show top 50" : `Show all ${list.length}`;
+}
+
+// A table cell with a daily sparkline; its title gives the peak day.
+function spark(vals, cal) {
+  const W = 90, H = 20, n = vals ? vals.length : 0;
+  let pk = 0;
+  for (let i = 1; i < n; i++) if (vals[i] > vals[pk]) pk = i;
+  if (!n || !(vals[pk] > 0)) return "<td></td>";
+  const max = vals[pk];
+  const pts = Array.from(vals, (v, i) => `${(n > 1 ? 1 + i / (n - 1) * (W - 2) : W / 2).toFixed(1)},${(H - 2 - v / max * (H - 4)).toFixed(1)}`).join(" ");
+  return `<td title="${esc(`peak ${mfmt(max)} on ${shortDate(cal[pk])}`)}"><svg class="spark" width="${W}" height="${H}" aria-hidden="true"><polyline points="${pts}"/></svg></td>`;
 }
 
 function bars(series, selDay) {
@@ -690,6 +850,19 @@ function hbars(list, nameFn, total, attr) {
   return `<div class="hbar">${list.map(a => `<div class="n" title="${esc(nameFn(a.k))}" ${attr ? attr(a) : ""}>${esc(nameFn(a.k))}</div>
     <div class="track"><div class="fill" style="width:${(a.v / max * 100).toFixed(1)}%"></div></div>
     <div class="v">${mfmt(a.v)} <span class="sm">${total ? pct(a.v / total) : ""}</span></div>`).join("")}</div>`;
+}
+
+// The drill path to a focus: All, then its category and component where it has them.
+function crumbs(f) {
+  if (!f) return [];
+  const all = ["All", null], cat = c => [c, {group: "category", key: "g:" + c}];
+  if (f.group === "category") return [all, [f.key.slice(2), f]];
+  if (f.group === "component") { const [c, n] = f.key.slice(2).split(K); return [all, cat(c), [n, f]]; }
+  if (f.group === "detail") {
+    const c = C[+f.key.slice(2)];
+    return [all, cat(c.cat), [c.name, {group: "component", key: "c:" + c.cat + K + c.name}], [c.det || c.name, f]];
+  }
+  return [all, [GROUPS[f.group].label + ": " + GROUPS[f.group].name(f.key), f]];
 }
 
 function renderDrill(X) {
@@ -708,14 +881,15 @@ function renderDrill(X) {
   const ng = GROUPS[fg.next];
   const parts = aggregate(dayRows, ng.key, mv).sort((a, b) => b.v - a.v).slice(0, 25);
   const sess = aggregate(dayRows, GROUPS.session.key, mv).sort((a, b) => b.v - a.v).slice(0, 15);
-  el.innerHTML = `<div class="card-h"><h2>${esc(focusLabel())}${fg.cat(S.focus.key) ? ` <span class="sm">${esc(fg.cat(S.focus.key))}</span>` : ""}</h2>
+  const cr = crumbs(S.focus);
+  el.innerHTML = `<div class="card-h"><nav class="crumbs" aria-label="Drill path">${cr.map(([t], i) => (i < cr.length - 1 ? `<button class="link" data-crumb="${i}">${esc(t)}</button><span class="sep">›</span>` : `<h2>${esc(t)}</h2>`)).join("")}${S.focus.group === "session" ? ` <span class="sm">${esc(fg.cat(S.focus.key))}</span>` : ""}</nav>
       <span class="sm">${S.day ? "on " + shortDate(S.day) : "in the selected range"}</span></div>
     <div class="stats"><div>${MEASURES[S.measure][0]} <b>${mfmt(tot)}</b> (${pct(all ? tot / all : 0)} of all)</div>
       ${S.measure === "usd" ? `<div>Context tokens <b>${fmt(ctx)}</b></div>` : `<div>API cost <b>${money(sum(dayRows, f => f[8]))}</b></div>`}
       <div>Added <b>${fmt(added)}</b></div><div>Carry <b>${added >= 1 ? "×" + (ctx / added).toFixed(0) : "-"}</b></div>
       <div>Count <b>${int(n)}</b></div><div>Sessions <b>${new Set(dayRows.map(f => f[1])).size}</b></div></div>
     <h3>By day</h3>${bars(series, S.day)}
-    <div class="cols"><div><h3>By ${ng.label.toLowerCase()}</h3>${parts.length ? hbars(parts, k => ng.name(k), tot) : '<p class="sm">Nothing in range.</p>'}</div>
+    <div class="cols"><div><h3>By ${ng.label.toLowerCase()}</h3>${parts.length ? hbars(parts, k => ng.name(k), tot, a => `data-part="${esc(a.k)}" style="cursor:pointer;text-decoration:underline"`) : '<p class="sm">Nothing in range.</p>'}</div>
     <div><h3>Top sessions</h3>${hbars(sess, k => GROUPS.session.name(k), tot, a => `data-sess="${a.k.slice(2)}" style="cursor:pointer;text-decoration:underline"`)}</div></div>`;
 }
 
@@ -842,6 +1016,9 @@ function renderSessions(X) {
 // blocks that entered [comp, kind, tokens, label, hidden by default], blocks entered].
 const CATS = ["Startup context", "Conversation", "Built-in tools", "MCP tools", "Skills", "Injected context", "Compaction", "Unattributed"];
 const CAT_IX = new Map(CATS.map((c, i) => [c, i]));
+// Eight validated hues: hooks share the injected-context color and layer.
+const CAT_NAMES = CATS.map(c => (c === "Injected context" ? "Injected context + hooks" : c));
+const catSlot = cat => { const c = cat === "Hooks" ? "Injected context" : cat; return CAT_IX.has(c) ? CAT_IX.get(c) : CATS.length - 1; };
 const DETAIL = {};
 const detailState = {};
 function sessionDetail(i) {
@@ -855,7 +1032,7 @@ function sessionDetail(i) {
       const ch = r[11];
       for (let j = 0; j < ch.length; j += 2) cur.set(ch[j], ch[j + 1]);
       const v = new Float64Array(CATS.length);
-      for (const [c, t] of cur) v[CAT_IX.has(C[c].cat) ? CAT_IX.get(C[c].cat) : CATS.length - 1] += t;
+      for (const [c, t] of cur) v[catSlot(C[c].cat)] += t;
       cats.push(v);
     }
     DETAIL[i] = {reqs: raw.reqs, cats, compact_at: raw.compact_at};
@@ -971,7 +1148,7 @@ function requestPanel(s, dt, k) {
       <div>Output <b>${int(r[7])}</b> <span class="sm">(${think})</span></div></div>
     ${flags.length ? `<p class="note">${flags.map(esc).join(" · ")}</p>` : ""}
     <div class="cols"><div><h3>In context <span class="sm">(${ctx.length} components)</span></h3>
-      <div class="hbar">${top.map(([c, t]) => `<div class="n" title="${esc(C[c].full + " (" + C[c].cat + ")")}"><i class="sw s${(CAT_IX.has(C[c].cat) ? CAT_IX.get(C[c].cat) : CATS.length - 1) + 1}"></i>${esc(C[c].full)}</div>
+      <div class="hbar">${top.map(([c, t]) => `<div class="n" title="${esc(C[c].full + " (" + C[c].cat + ")")}"><i class="sw s${catSlot(C[c].cat) + 1}"></i>${esc(C[c].full)}</div>
         <div class="track"><div class="fill" style="width:${(t / max * 100).toFixed(1)}%"></div></div><div class="v">${fmt(t)} <span class="sm">${pct(t / r[2])}</span></div>`).join("")}</div>
       ${rest.length ? `<p class="sm">and ${rest.length} more, ${fmt(sum(rest, c => c[1]))} tokens</p>` : ""}</div>
     <div><h3>Entered at this request <span class="sm">(${r[13] ? `${int(r[13])} block${r[13] === 1 ? "" : "s"}${r[13] > blocks.length ? `, largest ${blocks.length}` : ""}` : "none"})</span></h3>
@@ -1012,14 +1189,14 @@ function renderSessionDetail(X) {
   if (!dt) { box.innerHTML = curveSvg(s, box.clientWidth || 900, mk); return; }
   const cv = stackSvg(dt, box.clientWidth || 900, mk);
   box.innerHTML = cv.svg;
-  $("#cv-legend").innerHTML = cv.present.slice().reverse().map(k => `<i class="s${k + 1}"></i><span class="lab">${esc(CATS[k])}</span>`).join("");
+  $("#cv-legend").innerHTML = cv.present.slice().reverse().map(k => `<i class="s${k + 1}"></i><span class="lab">${esc(CAT_NAMES[k])}</span>`).join("");
   if (S.req !== null) $("#rq").innerHTML = requestPanel(s, dt, S.req);
   const hit = $("#cv-hit"), ln = $("#cv-l");
   const at = e => { const r = hit.getBoundingClientRect(); return Math.min(cv.n - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * cv.last))); };
   hit.onmousemove = e => {
     const k = at(e), r = dt.reqs[k], v = dt.cats[k];
     ln.setAttribute("x1", cv.x(k)); ln.setAttribute("x2", cv.x(k)); ln.setAttribute("visibility", "visible");
-    const rows = cv.present.slice().reverse().filter(c => v[c] > 0).map(c => `<i class="sw s${c + 1}"></i>${esc(CATS[c])} <b>${fmt(v[c])}</b>`).join("<br>");
+    const rows = cv.present.slice().reverse().filter(c => v[c] > 0).map(c => `<i class="sw s${c + 1}"></i>${esc(CAT_NAMES[c])} <b>${fmt(v[c])}</b>`).join("<br>");
     showTip(e, `Request ${int(k + 1)} of ${int(cv.n)}${r[0] ? " · " + new Date(r[0] * 1000).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : ""}<br>Context <b>${int(r[2])}</b> · cost <b>${money(r[9])}</b><br>${rows}`);
   };
   hit.onmouseleave = () => { hideTip(); ln.setAttribute("visibility", "hidden"); };
@@ -1073,7 +1250,7 @@ function renderMethod() {
     ["Models without a price (not costed)", q.unpriced_models || "none"],
     ["Price check: models whose Claude Code cost falls in the repriced range", `${int(q.price_check_models_in_range || 0)} of ${int(q.price_check_models || 0)}`],
   ];
-  $("#method").innerHTML = `<h2>How this was computed</h2>
+  $("#method").innerHTML = `<details id="method-d"><summary><h2>How this was computed</h2> <span class="sm">method, prices and checks from this run</span></summary>
   <p class="note">Generated by <code>${esc(D.script)}</code> from <code>${esc(D.source)}</code>. Everything stays on this machine; the page loads nothing from the network. ${D.redacted ? "Prompt, message and tool-argument text was left out of this report (<code>--redact</code>)." : "Prompt, message and tool-argument text starts hidden on every load; <b>Show text</b> in the bar reveals it."}</p>
   <ol>
     <li><b>Read every transcript.</b> Main sessions are <code>&lt;project&gt;/&lt;session&gt;.jsonl</code> (CLI, desktop and IDE all write here); subagents are <code>&lt;session&gt;/subagents/agent-*.jsonl</code>, typed by their <code>.meta.json</code>.</li>
@@ -1097,10 +1274,101 @@ function renderMethod() {
   </ul>
   ${pricingTables()}
   <h3>Checks from this run</h3>
-  <table class="qa"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</tbody></table>`;
+  <table class="qa"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</tbody></table></details>`;
+}
+
+// The view in the address bar, so it survives a reload and can be bookmarked. Text stays hidden on load.
+function focusRef(f) {
+  if (f.group === "detail") { const c = C[+f.key.slice(2)]; return "x:" + [c.cat, c.name, c.det].join(K); }
+  if (f.group === "session") return "S:" + SESS[+f.key.slice(2)].id;
+  return f.key;
+}
+function focusFromRef(group, ref) {
+  if (!GROUPS[group] || !ref) return null;
+  if (ref.startsWith("x:")) {
+    const [cat, name, det] = ref.slice(2).split(K), i = C.findIndex(c => c.cat === cat && c.name === name && c.det === det);
+    return i < 0 ? null : {group, key: "d:" + i};
+  }
+  if (ref.startsWith("S:")) { const i = SESS.findIndex(s => s.id === ref.slice(2)); return i < 0 ? null : {group, key: "s:" + i}; }
+  return {group, key: ref};
+}
+function saveHash() {
+  const p = new URLSearchParams();
+  if (S.range !== 30) p.set("range", S.range);
+  if (S.app) p.set("app", S.app);
+  if (S.project) p.set("project", S.project);
+  if (S.thread !== "all") p.set("thread", S.thread);
+  if (S.group !== "component") p.set("group", S.group);
+  if (S.measure !== "usd") p.set("measure", S.measure);
+  if (S.basis !== "usd") p.set("rank", "tokens");
+  if (S.focus) { p.set("fg", S.focus.group); p.set("f", focusRef(S.focus)); }
+  if (S.day) p.set("day", S.day);
+  if (S.session !== null) p.set("session", SESS[S.session].id);
+  if (S.session !== null && S.req !== null) p.set("req", S.req + 1);
+  const h = p.toString();
+  if (location.hash.slice(1) !== h) history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
+}
+function loadHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const r = p.get("range");
+  if (r === "all" || ["7", "14", "30", "90"].includes(r)) S.range = r === "all" ? "all" : +r;
+  if (SESS.some(s => s.entry === p.get("app"))) S.app = p.get("app");
+  if (SESS.some(s => s.project === p.get("project"))) S.project = p.get("project");
+  if (["main", "sub"].includes(p.get("thread"))) S.thread = p.get("thread");
+  if (GROUPS[p.get("group")]) S.group = p.get("group");
+  if (MEASURES[p.get("measure")]) S.measure = p.get("measure");
+  if (p.get("rank") === "tokens") S.basis = "tok";
+  S.focus = focusFromRef(p.get("fg"), p.get("f"));
+  if (DAYS.includes(p.get("day"))) S.day = p.get("day");
+  const si = SESS.findIndex(s => s.id === p.get("session"));
+  if (si >= 0) pickSession(si, +p.get("req") >= 1 ? +p.get("req") - 1 : null);
+}
+
+// Find: components, details (files, commands, servers), sessions and projects, ranked by all-time cost.
+let FIND = null, findSel = 0, findHits = [];
+function findIndex() {
+  if (FIND) return FIND;
+  const tot = new Map(), add = (k, v) => tot.set(k, (tot.get(k) || 0) + v);
+  for (const f of D.facts) {
+    const c = C[f[3]];
+    add("g:" + c.cat, f[8]); add("c:" + c.cat + K + c.name, f[8]); add("d:" + f[3], f[8]);
+    add("s:" + f[1], f[8]); add("p:" + SESS[f[1]].project, f[8]);
+  }
+  const out = [];
+  for (const [k, v] of tot) {
+    const t = k[0];
+    let o = null;
+    if (t === "g") o = {group: "category", label: k.slice(2), sub: "Category"};
+    else if (t === "c") { const [cat, name] = k.slice(2).split(K); o = {group: "component", label: name, sub: "Component · " + cat}; }
+    else if (t === "d") { const c = C[+k.slice(2)]; if (c.det && c.det !== "(other)") o = {group: "detail", label: c.det, sub: c.name + " · " + c.cat}; }
+    else if (t === "s") { const s = SESS[+k.slice(2)]; o = {group: "session", label: s.title, sub: "Session · " + s.project, hay: s.id}; }
+    else o = {group: "project", label: k.slice(2), sub: "Project"};
+    if (o) out.push(Object.assign(o, {k, v, text: (o.label + " " + o.sub + " " + (o.hay || "")).toLowerCase()}));
+  }
+  FIND = out.sort((a, b) => b.v - a.v);
+  return FIND;
+}
+function renderFind() {
+  const q = $("#find").value.trim().toLowerCase(), list = $("#find-list");
+  if (!q) { list.hidden = true; findHits = []; return; }
+  const terms = q.split(/\s+/);
+  findHits = findIndex().filter(o => terms.every(t => o.text.includes(t)))
+    .sort((a, b) => (b.label.toLowerCase().startsWith(q) - a.label.toLowerCase().startsWith(q)) || b.v - a.v).slice(0, 12);
+  findSel = Math.min(findSel, Math.max(0, findHits.length - 1));
+  list.innerHTML = findHits.length ? findHits.map((o, i) => `<div class="fi${i === findSel ? " on" : ""}" data-i="${i}"><div class="nm">${esc(o.label)}</div><div class="sm">${esc(o.sub)} · ${money(o.v)} all time</div></div>`).join("")
+    : '<div class="fi sm">No matches</div>';
+  list.hidden = false;
+}
+function pickFind(o) {
+  if (!o) return;
+  $("#find").value = ""; $("#find-list").hidden = true; $("#find").blur();
+  if (o.group === "session") { pickSession(+o.k.slice(2)); render(); $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"}); return; }
+  S.focus = {group: o.group, key: o.k}; S.day = null; render();
+  $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
 }
 
 function init() {
+  loadHash();
   $("#sub").textContent = `Local transcripts in ${D.source} · ${DAYS[0] || "-"} to ${DAYS[DAYS.length - 1] || "-"} · generated ${D.generated.replace("T", " ")}`;
   $("#range").innerHTML = [[7, "7d"], [14, "14d"], [30, "30d"], [90, "90d"], ["all", "All"]].map(([v, t]) => `<button data-range="${v}" class="${String(v) === String(S.range) ? "on" : ""}">${t}</button>`).join("");
   const entries = [...new Set(SESS.map(s => s.entry))].sort();
@@ -1109,6 +1377,23 @@ function init() {
   $("#project").innerHTML = `<option value="">All</option>` + projects.map(e => `<option>${esc(e)}</option>`).join("");
   $("#group").innerHTML = Object.entries(GROUPS).map(([k, g]) => `<option value="${k}">${g.label}</option>`).join("");
   $("#measure").innerHTML = Object.entries(MEASURES).map(([k, m]) => `<option value="${k}">${m[0]}</option>`).join("");
+  $("#app").value = S.app; $("#project").value = S.project; $("#thread").value = S.thread;
+  $("#group").value = S.group; $("#measure").value = S.measure;
+  const fi = $("#find");
+  fi.oninput = () => { findSel = 0; renderFind(); };
+  fi.onkeydown = e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      findSel = Math.max(0, Math.min(findHits.length - 1, findSel + (e.key === "ArrowDown" ? 1 : -1))); renderFind();
+    } else if (e.key === "Enter") { e.preventDefault(); pickFind(findHits[findSel]); }
+    else if (e.key === "Escape") { fi.value = ""; renderFind(); fi.blur(); }
+  };
+  fi.onblur = () => setTimeout(() => { $("#find-list").hidden = true; }, 150);
+  fi.onfocus = () => { if (fi.value) renderFind(); };
+  $("#find-list").onmousedown = e => { const t = e.target.closest("[data-i]"); if (t) { e.preventDefault(); pickFind(findHits[+t.dataset.i]); } };
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && !(e.target.closest && e.target.closest("input, select, textarea")) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); fi.focus(); }
+  });
   $("#range").onclick = e => {
     const b = e.target.closest("button"); if (!b) return;
     S.range = b.dataset.range === "all" ? "all" : +b.dataset.range;
@@ -1207,6 +1492,15 @@ function init() {
     $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"});
   };
   $("#drill").onclick = e => {
+    const cb = e.target.closest("[data-crumb]");
+    if (cb) { S.focus = crumbs(S.focus)[+cb.dataset.crumb][1]; S.day = null; if (!S.focus) S.card = null; render(); return; }
+    const pt = e.target.closest("[data-part]");
+    if (pt) {
+      const next = GROUPS[S.focus.group].next, k = pt.dataset.part;
+      if (next === "session") { pickSession(+k.slice(2)); render(); $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"}); }
+      else { S.focus = {group: next, key: k}; render(); }
+      return;
+    }
     const t = e.target.closest("[data-sess]");
     if (t) { pickSession(+t.dataset.sess); render(); $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"}); return; }
     const b = e.target.closest(".bars div");
@@ -1214,7 +1508,7 @@ function init() {
   };
   $("#drill").onmousemove = e => {
     const b = e.target.closest(".bars div");
-    if (b) showTip(e, `${shortDate(b.dataset.d)}: <b>${fmt(+b.dataset.v)}</b>`); else hideTip();
+    if (b) showTip(e, `${shortDate(b.dataset.d)}: <b>${mfmt(+b.dataset.v)}</b>`); else hideTip();
   };
   $("#drill").onmouseleave = hideTip;
   let rt;
