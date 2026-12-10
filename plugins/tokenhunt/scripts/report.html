@@ -1024,6 +1024,8 @@ const detailState = {};
 function sessionDetail(i) {
   if (DETAIL[i]) return DETAIL[i];
   const raw = window.TH_DETAIL && window.TH_DETAIL[i];
+  // A file from another run (the report was rebuilt while this page was open) is not used.
+  if (raw && (raw.id !== SESS[i].id || raw.run !== D.generated)) { detailState[i] = "stale"; return null; }
   if (raw) {
     // Category totals per request, from the changes since the last restart.
     const cur = new Map(), cats = [];
@@ -1042,7 +1044,7 @@ function sessionDetail(i) {
     detailState[i] = "loading";
     const sc = document.createElement("script");
     sc.src = `sessions/s${i}.js`;
-    sc.onload = () => { detailState[i] = "ok"; render(); };
+    sc.onload = () => { detailState[i] = window.TH_DETAIL && window.TH_DETAIL[i] ? "ok" : "missing"; render(); };
     sc.onerror = () => { detailState[i] = "missing"; render(); };
     document.head.appendChild(sc);
   }
@@ -1173,7 +1175,8 @@ function renderSessionDetail(X) {
   const usd = dt ? sum(dt.reqs.filter(r => !(r[10] & 2)), r => r[9]) : null;
   const state = detailState[S.session];
   const chartNote = dt ? "main thread, stacked by category; dashed lines are compactions; click a request for its detail"
-    : state === "missing" ? "main thread; per-request detail is missing, so rerun the report" : !s.detail ? "main thread" : "main thread; loading per-request detail";
+    : state === "missing" ? "main thread; per-request detail is missing, so rerun the report"
+    : state === "stale" ? "main thread; the report was rebuilt since this page opened, so reload the page" : !s.detail ? "main thread" : "main thread; loading per-request detail";
   el.innerHTML = `<div class="card-h"><h2>${esc(s.title)}</h2><span class="sm">${esc(s.project)} · ${esc(s.entry)} · ${esc(s.id)}</span></div>
     <div class="stats"><div>First <b>${s.first ? localTime(s.first) : "-"}</b></div><div>Last <b>${s.last ? localTime(s.last) : "-"}</b></div>
       <div>Main-thread requests <b>${int(s.req)}</b></div><div>Peak <b>${fmt(s.peak)}</b></div><div>Startup <b>${fmt(s.startup)}</b></div><div>Compactions <b>${s.compactions}</b></div>
@@ -1278,19 +1281,28 @@ function renderMethod() {
 }
 
 // The view in the address bar, so it survives a reload and can be bookmarked. Text stays hidden on load.
+// Details, sessions and threads are saved by name, not by index.
 function focusRef(f) {
-  if (f.group === "detail") { const c = C[+f.key.slice(2)]; return "x:" + [c.cat, c.name, c.det].join(K); }
-  if (f.group === "session") return "S:" + SESS[+f.key.slice(2)].id;
+  const i = +f.key.slice(2);
+  if (f.group === "detail") { const c = C[i]; return "x:" + [c.cat, c.name, c.det].join(K); }
+  if (f.group === "session") return "S:" + SESS[i].id;
+  if (f.group === "thread") return "T:" + D.scopes[i];
   return f.key;
 }
+// The focus a saved reference names, or null when it is malformed or not in this data.
 function focusFromRef(group, ref) {
-  if (!GROUPS[group] || !ref) return null;
-  if (ref.startsWith("x:")) {
-    const [cat, name, det] = ref.slice(2).split(K), i = C.findIndex(c => c.cat === cat && c.name === name && c.det === det);
-    return i < 0 ? null : {group, key: "d:" + i};
-  }
-  if (ref.startsWith("S:")) { const i = SESS.findIndex(s => s.id === ref.slice(2)); return i < 0 ? null : {group, key: "s:" + i}; }
-  return {group, key: ref};
+  if (!ref) return null;
+  const tag = ref.slice(0, 2), body = ref.slice(2), has = ok => (ok ? {group, key: ref} : null);
+  let i = -1;
+  if (group === "detail" && tag === "x:") {
+    const [cat, name, det] = body.split(K);
+    i = C.findIndex(c => c.cat === cat && c.name === name && c.det === det);
+  } else if (group === "session" && tag === "S:") i = SESS.findIndex(s => s.id === body);
+  else if (group === "thread" && tag === "T:") i = D.scopes.indexOf(body);
+  else if (group === "component" && tag === "c:") return has(C.some(c => c.cat + K + c.name === body));
+  else if (group === "category" && tag === "g:") return has(C.some(c => c.cat === body));
+  else if (group === "project" && tag === "p:") return has(SESS.some(s => s.project === body));
+  return i < 0 ? null : {group, key: {detail: "d:", session: "s:", thread: "t:"}[group] + i};
 }
 function saveHash() {
   const p = new URLSearchParams();
@@ -1321,7 +1333,8 @@ function loadHash() {
   S.focus = focusFromRef(p.get("fg"), p.get("f"));
   if (DAYS.includes(p.get("day"))) S.day = p.get("day");
   const si = SESS.findIndex(s => s.id === p.get("session"));
-  if (si >= 0) pickSession(si, +p.get("req") >= 1 ? +p.get("req") - 1 : null);
+  const rq = Number(p.get("req"));
+  if (si >= 0) pickSession(si, Number.isInteger(rq) && rq >= 1 ? rq - 1 : null);
 }
 
 // Find: components, details (files, commands, servers), sessions and projects, ranked by all-time cost.

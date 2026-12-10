@@ -53,7 +53,7 @@ Each request is priced from its own usage at Claude API list prices: uncached in
 ## What it reads and writes
 
 - Reads `~/.claude/projects/**/*.jsonl` on your machine only.
-- Writes `report.html`, `data.js` and `sessions/` (one file per session, loaded when you open it in the explorer) locally. Nothing is uploaded, and the page loads nothing from the network.
+- Writes `report.html`, `data.js` and `sessions/` (one file per session, loaded when you open it in the explorer) locally, readable by you only. Nothing is uploaded, and the page loads nothing from the network.
 - The data includes your session names, file paths and project names, and (unless you use `--redact`) prompt, message and command text. Don't share `data.js` or `sessions/`.
 
 ## How the numbers work

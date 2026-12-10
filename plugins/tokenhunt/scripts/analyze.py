@@ -478,7 +478,7 @@ def assistant_items(out, parts, think=None):
         for k in est:
             est[k] *= vis / tot
         tot = vis
-    elif tot > out > 0:
+    elif tot > out:
         for k in est:
             est[k] *= out / tot
         tot = out
@@ -983,11 +983,11 @@ def process_file(path, sid, scope_name, is_main, cutoff):
                         facts[(day, th.sess, th.scope, REFUSED)][4] += extra
                 if th.main:
                     s["curve"].append(C)
+                    s["peak"] = max(s["peak"], C)
+                    if not s["startup"]:
+                        s["startup"] = C
                     if counted:
                         s["req"] += 1
-                        s["peak"] = max(s["peak"], C)
-                        if not s["startup"]:
-                            s["startup"] = C
                         s["first"] = s["first"] or ts
                         s["last"] = ts
                         s["entry"] = s["entry"] or rec.get("entrypoint") or ""
@@ -1062,6 +1062,8 @@ def main():
     ap.add_argument("--redact", action="store_true",
                     help="leave prompt, message and tool-argument text out of the report data")
     args = ap.parse_args()
+    # Output files are owner-only, like the transcripts they copy.
+    os.umask(0o077)
     out_dir = Path(args.out_dir or os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".cache" / "tokenhunt").expanduser()
     cutoff = (datetime.now() - timedelta(days=args.days - 1)).strftime("%Y-%m-%d") if args.days else ""
 
@@ -1257,14 +1259,17 @@ def main():
         "redacted": args.redact,
         "qa": dict(qa),
     }
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "data.js").write_text("window.USAGE_DATA = " + payload + ";\n", encoding="utf-8")
-    write_details(out_dir / "sessions", sess_list, out_comp, args.redact)
+    # Session files first: they can add output components.
+    write_details(out_dir / "sessions", sess_list, out_comp, args.redact, data["generated"])
+    data["comps"] = [list(c) for c in out_comps]
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    write_private(out_dir / "data.js", "window.USAGE_DATA = " + payload + ";\n")
     report = out_dir / "report.html"
     shutil.copyfile(HERE / "report.html", report)
+    os.chmod(report, 0o600)
     if args.json:
-        Path(args.json).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        write_private(Path(args.json), json.dumps(data, ensure_ascii=False))
 
     recent = (datetime.now() - timedelta(days=29)).strftime("%Y-%m-%d")
     by = defaultdict(float)
@@ -1293,16 +1298,25 @@ def main():
         webbrowser.open(report.as_uri())
 
 
-def write_details(sdir, sess_list, out_comp, redact):
+def write_private(path, text):
+    """Write text readable by the owner only, also when the file already exists."""
+    path.write_text(text, encoding="utf-8")
+    os.chmod(path, 0o600)
+
+
+def write_details(sdir, sess_list, out_comp, redact, run):
     """Write one script per session with its main-thread requests, for the session explorer.
 
+    Each file holds the session id and the run's generated time, so the page can tell it belongs to its data.js.
     Each request: [time, model, context, cache read, cache write, 1-hour write, uncached input, output, thinking (or -1),
     micro-USD, flags (1 = context restarted, 2 = copied from an earlier transcript), changed components as
     [comp, tokens, ...], largest blocks that entered as [comp, kind, tokens, label, hidden by default], blocks entered].
     """
     sdir.mkdir(parents=True, exist_ok=True)
+    os.chmod(sdir, 0o700)
     for old in sdir.glob("s*.js"):
-        old.unlink()
+        if re.fullmatch(r"s\d+\.js", old.name):
+            old.unlink()
     for s in sess_list:
         if not s["reqs"]:
             continue
@@ -1329,10 +1343,10 @@ def write_details(sdir, sess_list, out_comp, redact):
                                int(sens)])
             rows.append([te, m, C, cr, cw, cw1, inp, out, -1 if think is None else think, round(usd * 1e6), flags,
                          changes, blocks, len(added)])
-        payload = json.dumps({"compact_at": s["compact_at"], "reqs": rows}, ensure_ascii=False,
-                             separators=(",", ":")).replace("</", "<\\/")
-        (sdir / f"s{s['idx']}.js").write_text(
-            f"(window.TH_DETAIL = window.TH_DETAIL || {{}})[{s['idx']}] = {payload};\n", encoding="utf-8")
+        payload = json.dumps({"id": s["id"], "run": run, "compact_at": s["compact_at"], "reqs": rows},
+                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+        write_private(sdir / f"s{s['idx']}.js",
+                      f"(window.TH_DETAIL = window.TH_DETAIL || {{}})[{s['idx']}] = {payload};\n")
 
 
 def human(n):
