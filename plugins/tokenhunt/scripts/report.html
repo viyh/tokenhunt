@@ -9,12 +9,14 @@
   --page: #f9f9f9; --surface: #ffffff; --surface-2: #f0f0f0; --ink: #191919; --ink-2: #666666;
   --rule: #e4e4e4; --accent: #257de0; --accent-soft: #cce3fd; --ring: #191919; --empty: #f0f0f0;
   --lo3: #2166ac; --lo2: #4393c3; --lo1: #92c5de; --mid: #e3e3e3; --hi1: #fdb863; --hi2: #e08214; --hi3: #b35806;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #0b0b0b; --surface: #191919; --surface-2: #242424; --ink: #efefef; --ink-2: #9c9c9c;
     --rule: #2e2e2e; --accent: #338ced; --accent-soft: #1757ac; --ring: #efefef; --empty: #242424;
     --lo3: #86bdf2; --lo2: #3d8ad6; --lo1: #22609f; --mid: #383838; --hi1: #8f5a12; --hi2: #cf8418; --hi3: #f5b45e;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
   }
 }
 * { box-sizing: border-box; }
@@ -133,6 +135,17 @@ tbody tr.static { cursor: default; }
 svg .span { fill: var(--accent-soft); opacity: .7; }
 .mark-note { font-size: 13px; color: var(--ink-2); margin: 4px 0 0; }
 .mark-note b { color: var(--ink); font-weight: 600; }
+.s1 { --sc: var(--s1); } .s2 { --sc: var(--s2); } .s3 { --sc: var(--s3); } .s4 { --sc: var(--s4); }
+.s5 { --sc: var(--s5); } .s6 { --sc: var(--s6); } .s7 { --sc: var(--s7); } .s8 { --sc: var(--s8); }
+svg .area { fill: var(--sc); stroke: var(--surface); stroke-width: 1; stroke-linejoin: round; }
+svg .pick { stroke: var(--ring); stroke-width: 2; }
+.legend i[class^="s"] { background: var(--sc); }
+#cv-legend { flex-wrap: wrap; margin-top: 4px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--sc); vertical-align: baseline; }
+#rq:not(:empty) { border: 1px solid var(--rule); border-radius: 10px; padding: 4px 14px 12px; margin: 12px 0 4px; }
+.rq-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pill { font: inherit; font-size: 13px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.pill:disabled { color: var(--ink-2); cursor: default; opacity: .6; }
 .tog { cursor: pointer; }
 .tog input { margin: 0; accent-color: var(--accent); }
 .lbl { display: flex; gap: 8px; align-items: flex-start; }
@@ -241,7 +254,8 @@ const localTime = t => new Date(t).toLocaleString(undefined, {year: "numeric", m
 const S = {range: 30, app: "", project: "", thread: "all", group: "component", measure: "usd", focus: null, day: null,
   session: null, search: "", leadSort: "v", leadDir: -1, sessSort: "v", sessDir: -1, leadAll: false, sessAll: false,
   card: null, focusMore: false, ikind: "all", imin: 0, isearch: "", itemSort: "usd", itemDir: -1, itemsAll: false, mark: null,
-  showText: false, revealed: new Set(), basis: "usd", sizesAll: false};
+  showText: false, revealed: new Set(), basis: "usd", sizesAll: false, req: null};
+function pickSession(i, req = null) { S.session = i; S.req = req; }
 
 // Dollar amounts in the data are millionths of a US dollar at Claude API list prices.
 function money(micro) {
@@ -513,18 +527,19 @@ function itemNoun(e) {
   if (k === "tool output") return tool + " output";
   return {prompt: "Your prompt", "assistant text": "Assistant text", reminder: "System reminder"}[k] || "Message";
 }
-const itemOpen = e => !e[12] || (!D.redacted && (S.showText || S.revealed.has(EVI.get(e))));
+const revKey = e => (e.rk !== undefined ? e.rk : EVI.get(e));
+const itemOpen = e => !e[12] || (!D.redacted && (S.showText || S.revealed.has(revKey(e))));
 function itemLabel(e) {
   if (!e[12]) return `<div class="mono">${esc(e[11])}</div>`;
   if (D.redacted) return `<div class="lbl"><span class="masked">${esc(itemNoun(e))}, text removed</span></div>`;
   const open = itemOpen(e), what = open ? "Hide text" : "Show text";
-  const btn = S.showText ? "" : `<button class="eye" data-reveal="${EVI.get(e)}" aria-label="${what}" title="${what}">${open ? EYE_OFF : EYE}</button>`;
+  const btn = S.showText ? "" : `<button class="eye" data-reveal="${revKey(e)}" aria-label="${what}" title="${what}">${open ? EYE_OFF : EYE}</button>`;
   return `<div class="lbl">${btn}${open ? `<div class="mono">${esc(e[11])}</div>` : `<span class="masked">${esc(itemNoun(e))}, text hidden</span>`}</div>`;
 }
 const itemInline = e => (itemOpen(e) ? `<b class="mono">${esc(e[11])}</b>` : `<b>${esc(itemNoun(e))}</b> <span class="masked">(text ${D.redacted ? "removed" : "hidden"})</span>`);
 function toggleReveal(t) {
   const b = t.closest("[data-reveal]"); if (!b) return false;
-  const i = +b.dataset.reveal;
+  const i = /^\d+$/.test(b.dataset.reveal) ? +b.dataset.reveal : b.dataset.reveal;
   if (S.revealed.has(i)) S.revealed.delete(i); else S.revealed.add(i);
   render();
   return true;
@@ -821,25 +836,146 @@ function renderSessions(X) {
   more.textContent = S.sessAll ? "Show top 40" : `Show all ${list.length}`;
 }
 
-function curveSvg(s, width, mk) {
-  const W = Math.max(480, width), H = 220, ml = 56, mr = 14, mt = 10, mb = 26;
-  const n = Math.max(1, s.curve_len - 1);
-  const ymax = Math.max(1, ...s.curve.map(p => p[1]));
-  const x = i => ml + (i / n) * (W - ml - mr), y = v => mt + (1 - v / ymax) * (H - mt - mb);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map(t => t * ymax);
+// Session explorer: per-request detail loaded from sessions/s<N>.js when a session opens.
+// Request rows: [time, model, context, cache read, cache write, 1-hour write, uncached, output, thinking (-1 = not
+// recorded), micro-USD, flags (1 = context restarted, 2 = copied), changed components [comp, tokens, ...],
+// blocks that entered [comp, kind, tokens, label, hidden by default], blocks entered].
+const CATS = ["Startup context", "Conversation", "Built-in tools", "MCP tools", "Skills", "Injected context", "Compaction", "Unattributed"];
+const CAT_IX = new Map(CATS.map((c, i) => [c, i]));
+const DETAIL = {};
+const detailState = {};
+function sessionDetail(i) {
+  if (DETAIL[i]) return DETAIL[i];
+  const raw = window.TH_DETAIL && window.TH_DETAIL[i];
+  if (raw) {
+    // Category totals per request, from the changes since the last restart.
+    const cur = new Map(), cats = [];
+    for (const r of raw.reqs) {
+      if (r[10] & 1) cur.clear();
+      const ch = r[11];
+      for (let j = 0; j < ch.length; j += 2) cur.set(ch[j], ch[j + 1]);
+      const v = new Float64Array(CATS.length);
+      for (const [c, t] of cur) v[CAT_IX.has(C[c].cat) ? CAT_IX.get(C[c].cat) : CATS.length - 1] += t;
+      cats.push(v);
+    }
+    DETAIL[i] = {reqs: raw.reqs, cats, compact_at: raw.compact_at};
+    return DETAIL[i];
+  }
+  if (!detailState[i] && SESS[i].detail) {
+    detailState[i] = "loading";
+    const sc = document.createElement("script");
+    sc.src = `sessions/s${i}.js`;
+    sc.onload = () => { detailState[i] = "ok"; render(); };
+    sc.onerror = () => { detailState[i] = "missing"; render(); };
+    document.head.appendChild(sc);
+  }
+  return null;
+}
+// Every component in context at request k, largest first.
+function contextAt(dt, k) {
+  let start = k;
+  while (start > 0 && !(dt.reqs[start][10] & 1)) start--;
+  const cur = new Map();
+  for (let i = start; i <= k; i++) {
+    const ch = dt.reqs[i][11];
+    for (let j = 0; j < ch.length; j += 2) cur.set(ch[j], ch[j + 1]);
+  }
+  return [...cur].filter(([, t]) => t > 0).sort((a, b) => b[1] - a[1]);
+}
+
+// Stacked context by category per request, downsampled to the largest request per pixel column.
+function stackSvg(dt, width, mk) {
+  const W = Math.max(480, width), H = 260, ml = 56, mr = 14, mt = 10, mb = 26;
+  const R = dt.reqs, n = R.length, last = Math.max(1, n - 1);
+  const cols = Math.max(2, Math.floor((W - ml - mr) / 2));
+  let pts = [];
+  if (n <= cols) pts = R.map((_, i) => i);
+  else {
+    for (let b = 0; b < cols; b++) {
+      const lo = Math.floor(b * n / cols), hi = Math.max(lo + 1, Math.floor((b + 1) * n / cols));
+      let best = lo;
+      for (let i = lo; i < hi && i < n; i++) if (R[i][2] > R[best][2]) best = i;
+      pts.push(best);
+    }
+    if (pts[pts.length - 1] !== n - 1) pts.push(n - 1);
+  }
+  const ymax = Math.max(1, ...pts.map(i => R[i][2]));
+  const x = i => ml + (i / last) * (W - ml - mr), y = v => mt + (1 - v / ymax) * (H - mt - mb);
   let g = "";
   if (mk && mk[8] !== null) {
     const x0 = x(mk[8]), x1 = x(mk[9] === null ? mk[8] : mk[9]);
     g += `<rect class="span" x="${x0}" y="${mt}" width="${Math.max(2, x1 - x0)}" height="${H - mt - mb}"/>`;
   }
-  g += ticks.map(v => `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/><text x="${ml - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join("");
-  const xt = [0, 0.25, 0.5, 0.75, 1].map(t => Math.round(t * n));
-  g += xt.map(i => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`).join("");
+  g += [0, 0.25, 0.5, 0.75, 1].map(t => t * ymax).map(v => `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/><text x="${ml - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join("");
+  g += [0, 0.25, 0.5, 0.75, 1].map(t => Math.round(t * last)).map(i => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`).join("");
+  const base = new Float64Array(pts.length);
+  const present = [];
+  CATS.forEach((cat, k) => {
+    if (!pts.some(i => dt.cats[i][k] > 0)) return;
+    present.push(k);
+    const top = pts.map((i, j) => base[j] + dt.cats[i][k]);
+    const d = "M" + pts.map((i, j) => x(i).toFixed(1) + "," + y(top[j]).toFixed(1)).join("L") +
+      "L" + pts.map((i, j) => j).reverse().map(j => x(pts[j]).toFixed(1) + "," + y(base[j]).toFixed(1)).join("L") + "Z";
+    g += `<path class="area s${k + 1}" d="${d}"/>`;
+    top.forEach((v, j) => { base[j] = v; });
+  });
+  g += dt.compact_at.map(i => `<line class="cmp" x1="${x(i)}" x2="${x(i)}" y1="${mt}" y2="${H - mb}"/>`).join("");
+  if (S.req !== null && S.req < n) g += `<line class="pick" x1="${x(S.req)}" x2="${x(S.req)}" y1="${mt}" y2="${H - mb}"/>`;
+  return {svg: `<svg width="${W}" height="${H}" role="img" aria-label="Context per request by category">${g}
+    <line class="hover" id="cv-l" y1="${mt}" y2="${H - mb}" visibility="hidden"/>
+    <rect id="cv-hit" x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent" style="cursor:pointer"/></svg>`,
+    x, n, last, present};
+}
+
+// Context size only, for sessions whose detail file is loading or missing.
+function curveSvg(s, width, mk) {
+  const W = Math.max(480, width), H = 220, ml = 56, mr = 14, mt = 10, mb = 26;
+  const n = Math.max(1, s.curve_len - 1);
+  const ymax = Math.max(1, ...s.curve.map(p => p[1]));
+  const x = i => ml + (i / n) * (W - ml - mr), y = v => mt + (1 - v / ymax) * (H - mt - mb);
+  let g = "";
+  if (mk && mk[8] !== null) {
+    const x0 = x(mk[8]), x1 = x(mk[9] === null ? mk[8] : mk[9]);
+    g += `<rect class="span" x="${x0}" y="${mt}" width="${Math.max(2, x1 - x0)}" height="${H - mt - mb}"/>`;
+  }
+  g += [0, 0.25, 0.5, 0.75, 1].map(t => t * ymax).map(v => `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/><text x="${ml - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join("");
+  g += [0, 0.25, 0.5, 0.75, 1].map(t => Math.round(t * n)).map(i => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`).join("");
   g += s.compact_at.map(i => `<line class="cmp" x1="${x(i)}" x2="${x(i)}" y1="${mt}" y2="${H - mb}"/>`).join("");
   const d = s.curve.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join("");
-  return {svg: `<svg width="${W}" height="${H}" role="img" aria-label="Context size per request">${g}<path class="line" d="${d}"/>
-    <line class="hover" id="cv-l" y1="${mt}" y2="${H - mb}" visibility="hidden"/><circle class="dot" id="cv-d" r="4" visibility="hidden"/>
-    <rect id="cv-hit" x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent"/></svg>`, x, y, ml, W, mr, n};
+  return `<svg width="${W}" height="${H}" role="img" aria-label="Context size per request">${g}<path class="line" d="${d}"/></svg>`;
+}
+
+const pauseText = sec => (sec < 90 ? Math.round(sec) + " s" : sec < 5400 ? Math.round(sec / 60) + " min" : (sec / 3600).toFixed(1) + " h");
+
+function requestPanel(s, dt, k) {
+  const r = dt.reqs[k], prev = k > 0 ? dt.reqs[k - 1] : null;
+  const pause = prev && r[0] && prev[0] ? r[0] - prev[0] : null;
+  const ctx = contextAt(dt, k);
+  const top = ctx.slice(0, 14), rest = ctx.slice(14);
+  const max = Math.max(1, ...top.map(c => c[1]));
+  const blocks = r[12].map((b, j) => {
+    const e = [null, S.session, 0, b[0], b[1], b[2], 0, 0, null, null, null, b[3], b[4], 0];
+    e.rk = `${S.session}:${k}:${j}`;
+    return e;
+  });
+  const flags = [r[10] & 1 ? (k === 0 ? "First request of the session" : "Context restarted after a compaction") : "",
+    r[10] & 2 ? "Copied from an earlier transcript (counted there, not here)" : ""].filter(Boolean);
+  const think = r[8] >= 0 ? `${fmt(r[8])} thinking` : "thinking not recorded";
+  return `<div class="rq-h"><h3>Request ${int(k + 1)} of ${int(dt.reqs.length)}</h3>
+      <span class="ctrls"><button class="pill" data-step="-1" ${k ? "" : "disabled"} aria-label="Previous request">‹ Previous</button><button class="pill" data-step="1" ${k < dt.reqs.length - 1 ? "" : "disabled"} aria-label="Next request">Next ›</button><button class="link" data-reqclose="1">Close</button></span></div>
+    <div class="stats"><div>Time <b>${r[0] ? new Date(r[0] * 1000).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "-"}</b></div>
+      <div>Model <b>${esc(D.models[r[1]] || "-")}</b></div>${pause !== null ? `<div>Since previous <b>${pauseText(pause)}</b></div>` : ""}
+      <div>API cost <b>${money(r[9])}</b></div></div>
+    <div class="stats"><div>Context <b>${int(r[2])}</b></div><div>Cache reads <b>${int(r[3])}</b></div>
+      <div>Cache writes <b>${int(r[4])}</b>${r[5] ? ` <span class="sm">(${int(r[5])} at 1 hour)</span>` : ""}</div><div>Uncached <b>${int(r[6])}</b></div>
+      <div>Output <b>${int(r[7])}</b> <span class="sm">(${think})</span></div></div>
+    ${flags.length ? `<p class="note">${flags.map(esc).join(" · ")}</p>` : ""}
+    <div class="cols"><div><h3>In context <span class="sm">(${ctx.length} components)</span></h3>
+      <div class="hbar">${top.map(([c, t]) => `<div class="n" title="${esc(C[c].full + " (" + C[c].cat + ")")}"><i class="sw s${(CAT_IX.has(C[c].cat) ? CAT_IX.get(C[c].cat) : CATS.length - 1) + 1}"></i>${esc(C[c].full)}</div>
+        <div class="track"><div class="fill" style="width:${(t / max * 100).toFixed(1)}%"></div></div><div class="v">${fmt(t)} <span class="sm">${pct(t / r[2])}</span></div>`).join("")}</div>
+      ${rest.length ? `<p class="sm">and ${rest.length} more, ${fmt(sum(rest, c => c[1]))} tokens</p>` : ""}</div>
+    <div><h3>Entered at this request <span class="sm">(${r[13] ? `${int(r[13])} block${r[13] === 1 ? "" : "s"}${r[13] > blocks.length ? `, largest ${blocks.length}` : ""}` : "none"})</span></h3>
+      ${blocks.length ? `<div class="table-wrap"><table><tbody>${blocks.map(e => `<tr class="static"><td class="item">${itemLabel(e)}<div class="sm">${esc(itemWhere(e))} · ${esc(KIND[e[4]])}</div></td><td>${fmt(e[5])}</td></tr>`).join("")}</tbody></table></div>` : '<p class="sm">Nothing new; the context matches the previous request.</p>'}</div></div>`;
 }
 
 function renderSessionDetail(X) {
@@ -847,6 +983,8 @@ function renderSessionDetail(X) {
   if (S.session === null) { el.hidden = true; return; }
   el.hidden = false;
   const s = SESS[S.session], mv = MEASURES[S.measure][1];
+  const dt = sessionDetail(S.session);
+  if (dt && S.req !== null && S.req >= dt.reqs.length) S.req = null;
   const mine = X.rows.filter(f => f[1] === S.session);
   const total = sum(mine, mv);
   const comps = aggregate(mine, GROUPS.component.key, mv).sort((a, b) => b.v - a.v).slice(0, 15);
@@ -854,30 +992,38 @@ function renderSessionDetail(X) {
   const thr = e => S.thread === "all" || (S.thread === "main" ? e[2] === 0 : e[2] !== 0);
   const evs = EV.filter(e => e[1] === S.session && thr(e)).sort((a, b) => (S.measure === "usd" ? b[13] - a[13] : b[7] - a[7])).slice(0, 8);
   const mk = S.mark !== null && EV[S.mark] && EV[S.mark][1] === S.session ? EV[S.mark] : null;
-  const mkNote = !mk ? "" : `<p class="mark-note">Highlighted: ${itemInline(mk)} · ${fmt(mk[5])} tokens · stayed for ${int(mk[6])} requests · ${fmt(mk[7])} total${mk[8] === null ? " · in a subagent thread, so not on this curve" : ` · requests ${mk[8] + 1} to ${(mk[9] === null ? mk[8] : mk[9]) + 1}`}</p>`;
+  const mkNote = !mk ? "" : `<p class="mark-note">Highlighted: ${itemInline(mk)} · ${fmt(mk[5])} tokens · stayed for ${int(mk[6])} requests · ${fmt(mk[7])} total${mk[8] === null ? " · in a subagent thread, so not on this chart" : ` · requests ${mk[8] + 1} to ${(mk[9] === null ? mk[8] : mk[9]) + 1}`}</p>`;
+  const usd = dt ? sum(dt.reqs.filter(r => !(r[10] & 2)), r => r[9]) : null;
+  const state = detailState[S.session];
+  const chartNote = dt ? "main thread, stacked by category; dashed lines are compactions; click a request for its detail"
+    : state === "missing" ? "main thread; per-request detail is missing, so rerun the report" : !s.detail ? "main thread" : "main thread; loading per-request detail";
   el.innerHTML = `<div class="card-h"><h2>${esc(s.title)}</h2><span class="sm">${esc(s.project)} · ${esc(s.entry)} · ${esc(s.id)}</span></div>
     <div class="stats"><div>First <b>${s.first ? localTime(s.first) : "-"}</b></div><div>Last <b>${s.last ? localTime(s.last) : "-"}</b></div>
-      <div>Main-thread requests <b>${int(s.req)}</b></div><div>Peak <b>${fmt(s.peak)}</b></div><div>Startup <b>${fmt(s.startup)}</b></div><div>Compactions <b>${s.compactions}</b></div></div>
-    <h3>Context size per request, whole session <span class="sm">(main thread; dashed lines are compactions)</span></h3><div id="cv"></div>${mkNote}
+      <div>Main-thread requests <b>${int(s.req)}</b></div><div>Peak <b>${fmt(s.peak)}</b></div><div>Startup <b>${fmt(s.startup)}</b></div><div>Compactions <b>${s.compactions}</b></div>
+      ${usd !== null ? `<div>Main-thread API cost <b>${money(usd)}</b></div>` : ""}</div>
+    <h3>Context per request, whole session <span class="sm">(${chartNote})</span></h3><div id="cv"></div><div id="cv-legend" class="legend"></div>${mkNote}
+    <div id="rq"></div>
     ${evs.length ? `<h3>Biggest single items in this session <span class="sm">(click to highlight)</span></h3><div class="table-wrap"><table><tbody>${evs.map(e => `<tr data-ev="${EVI.get(e)}" class="${mk === e ? "on" : ""}">
       <td class="item">${itemLabel(e)}<div class="sm">${esc(itemWhere(e))} · ${esc(KIND[e[4]])}${e[2] ? " · " + esc(D.scopes[e[2]]) : ""}</div></td>
       <td>${fmt(e[5])}</td><td>${int(e[6])} req</td><td>${fmt(e[7])}</td><td>${money(e[13])}</td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="cols"><div><h3>Top components in range</h3>${hbars(comps, k => GROUPS.component.name(k) + "  (" + GROUPS.component.cat(k) + ")", total)}</div>
     <div><h3>By thread</h3>${hbars(threads, k => GROUPS.thread.name(k), total)}</div></div>`;
   const box = $("#cv");
-  const cv = curveSvg(s, box.clientWidth || 900, mk);
+  if (!dt) { box.innerHTML = curveSvg(s, box.clientWidth || 900, mk); return; }
+  const cv = stackSvg(dt, box.clientWidth || 900, mk);
   box.innerHTML = cv.svg;
-  const hit = $("#cv-hit"), ln = $("#cv-l"), dot = $("#cv-d");
+  $("#cv-legend").innerHTML = cv.present.slice().reverse().map(k => `<i class="s${k + 1}"></i><span class="lab">${esc(CATS[k])}</span>`).join("");
+  if (S.req !== null) $("#rq").innerHTML = requestPanel(s, dt, S.req);
+  const hit = $("#cv-hit"), ln = $("#cv-l");
+  const at = e => { const r = hit.getBoundingClientRect(); return Math.min(cv.n - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * cv.last))); };
   hit.onmousemove = e => {
-    const r = hit.getBoundingClientRect();
-    const i = Math.round(((e.clientX - r.left) / r.width) * cv.n);
-    let best = s.curve[0];
-    for (const p of s.curve) if (Math.abs(p[0] - i) < Math.abs(best[0] - i)) best = p;
-    ln.setAttribute("x1", cv.x(best[0])); ln.setAttribute("x2", cv.x(best[0])); ln.setAttribute("visibility", "visible");
-    dot.setAttribute("cx", cv.x(best[0])); dot.setAttribute("cy", cv.y(best[1])); dot.setAttribute("visibility", "visible");
-    showTip(e, `Request ${best[0] + 1} of ${s.curve_len}<br>Context <b>${int(best[1])}</b> tokens`);
+    const k = at(e), r = dt.reqs[k], v = dt.cats[k];
+    ln.setAttribute("x1", cv.x(k)); ln.setAttribute("x2", cv.x(k)); ln.setAttribute("visibility", "visible");
+    const rows = cv.present.slice().reverse().filter(c => v[c] > 0).map(c => `<i class="sw s${c + 1}"></i>${esc(CATS[c])} <b>${fmt(v[c])}</b>`).join("<br>");
+    showTip(e, `Request ${int(k + 1)} of ${int(cv.n)}${r[0] ? " · " + new Date(r[0] * 1000).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : ""}<br>Context <b>${int(r[2])}</b> · cost <b>${money(r[9])}</b><br>${rows}`);
   };
-  hit.onmouseleave = () => { hideTip(); ln.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); };
+  hit.onmouseleave = () => { hideTip(); ln.setAttribute("visibility", "hidden"); };
+  hit.onclick = e => { S.req = at(e); hideTip(); render(); };
 }
 
 // Prices used for the models in this data, and the check against Claude Code's own running cost.
@@ -939,6 +1085,7 @@ function renderMethod() {
     <li><b>Crediting:</b> every request's context tokens are credited to each item in context at that moment, so an item's total is its size times the number of requests it stayed for. <b>Carry</b> is that multiple. Items already in context take the request's cache reads first; new items take the cache writes.</li>
     <li><b>Pricing:</b> each request is priced from its own usage at Claude API list prices: uncached input, 5-minute and 1-hour cache writes, cache reads and output, each at the rate of the model that ran it, including Haiku 5.5's long-prompt rates, fast mode and US-only inference where the request records them. Web searches add ${money((D.pricing ? D.pricing.web_search : 0.01) * 1e9)} per 1,000. A declined attempt that a fallback model then answered is billed when it had already produced output. Within a request, cache reads go to the content already in context first and the rest of the context pays the write or uncached rate; output goes to the thinking, text and tool calls that produced it. Component costs add up to the request totals.</li>
     <li><b>Single items:</b> each block (one tool output or call, prompt, attachment, thinking block) is followed from the request it enters context until a compaction or the end of its session, and scaled down with everything else when context shrinks. Its total is its size times the requests it stayed; across all items these totals add up to the component totals above. The page keeps the ${p.events_per_day} largest per day and the ${p.events_per_comp} largest per component detail; smaller ones count in the totals only.</li>
+    <li><b>Session explorer:</b> for each main-thread request, the page shows the context as the replay tracked it, by component, with the request's exact usage and cost and the largest blocks that entered. A session's detail is in <code>sessions/</code> next to this page and loads when the session opens.</li>
     <li><b>Where to focus:</b> large tool outputs are single outputs of ${fmt(p.big_tokens)}+ tokens. Repeated reads are files read 3 or more times in the range. Loaded but rarely used compares MCP server instructions, deferred tool names and skill-list entries with use in the same range (used in under 10% of the sessions they loaded in). A cache rebuild is a request that wrote at least half of a ${fmt(p.rebuild_min)}+ token context to the cache, other than a thread's first request or the one after a compaction; its cause is the pause since the thread's previous request, or a model switch.</li>
     <li><b>Labels:</b> day is the local date of the request; project is the session's working directory; MCP connectors are named from their instructions where possible. Details beyond the top ${p.detail_keep} per component fold into <b>(other)</b>. Characters per token used for estimates: ${p.cpt}.</li>
   </ol>
@@ -976,7 +1123,7 @@ function init() {
   $("#search").oninput = e => { S.search = e.target.value; render(); };
   $("#chips").onclick = e => {
     const k = e.target.dataset.clear; if (!k) return;
-    if (k === "focus") { S.focus = null; S.day = null; S.card = null; } else if (k === "day") S.day = null; else S.session = null;
+    if (k === "focus") { S.focus = null; S.day = null; S.card = null; } else if (k === "day") S.day = null; else pickSession(null);
     render();
   };
   $("#ikind").innerHTML = `<option value="all">All kinds</option>` + KIND.map(k => `<option value="${esc(k)}">${esc(k[0].toUpperCase() + k.slice(1))}</option>`).join("");
@@ -996,7 +1143,7 @@ function init() {
     $("#drill").scrollIntoView({behavior: "smooth", block: "start"});
   };
   const openSession = (sess, ev) => {
-    S.session = sess; S.mark = ev; render();
+    pickSession(sess, ev !== null && EV[ev] ? EV[ev][8] : null); S.mark = ev; render();
     $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"});
   };
   $("#focus").onclick = e => {
@@ -1022,11 +1169,27 @@ function init() {
     const tr = e.target.closest("tr[data-ev]"); if (!tr) return;
     openSession(EV[+tr.dataset.ev][1], +tr.dataset.ev);
   };
+  const stepReq = d => {
+    const dt = S.session !== null && DETAIL[S.session];
+    if (!dt || S.req === null) return;
+    S.req = Math.min(dt.reqs.length - 1, Math.max(0, S.req + d)); render();
+  };
   $("#sdetail").onclick = e => {
     if (toggleReveal(e.target)) return;
+    const st = e.target.closest("[data-step]");
+    if (st) { stepReq(+st.dataset.step); return; }
+    if (e.target.closest("[data-reqclose]")) { S.req = null; render(); return; }
     const tr = e.target.closest("tr[data-ev]"); if (!tr) return;
-    S.mark = S.mark === +tr.dataset.ev ? null : +tr.dataset.ev; render();
+    const i = +tr.dataset.ev;
+    S.mark = S.mark === i ? null : i;
+    if (S.mark !== null && EV[i][8] !== null) S.req = EV[i][8];
+    render();
   };
+  document.addEventListener("keydown", e => {
+    if (S.req === null || (e.target.closest && e.target.closest("input, select, textarea")) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); stepReq(e.key === "ArrowLeft" ? -1 : 1); }
+    else if (e.key === "Escape") { S.req = null; render(); }
+  });
   $("#lead").onclick = e => {
     const th = e.target.closest("th[data-sort]");
     if (th) { const k = th.dataset.sort; S.leadDir = S.leadSort === k ? -S.leadDir : (k === "name" ? 1 : -1); S.leadSort = k; render(); return; }
@@ -1040,12 +1203,12 @@ function init() {
     const th = e.target.closest("th[data-ssort]");
     if (th) { const k = th.dataset.ssort; S.sessDir = S.sessSort === k ? -S.sessDir : (["name", "project", "app"].includes(k) ? 1 : -1); S.sessSort = k; render(); return; }
     const tr = e.target.closest("tr[data-sess]"); if (!tr) return;
-    S.session = +tr.dataset.sess; render();
+    pickSession(+tr.dataset.sess); render();
     $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"});
   };
   $("#drill").onclick = e => {
     const t = e.target.closest("[data-sess]");
-    if (t) { S.session = +t.dataset.sess; render(); $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"}); return; }
+    if (t) { pickSession(+t.dataset.sess); render(); $("#sdetail").scrollIntoView({behavior: "smooth", block: "start"}); return; }
     const b = e.target.closest(".bars div");
     if (b) { S.day = S.day === b.dataset.d ? null : b.dataset.d; render(); }
   };

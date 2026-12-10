@@ -37,6 +37,7 @@ REBUILD_MIN = 10000  # smallest context checked for cache rebuilds
 EVENTS_PER_DAY = 30  # single items kept per day, largest first
 EVENTS_PER_COMP = 5  # single items kept per component detail, largest first
 LABEL_MAX = 140  # characters kept of a single item's label
+ADDED_KEEP = 5  # blocks listed per request in a session's detail, largest first
 KINDS = ["tool output", "tool call", "prompt", "skill", "attachment", "thinking", "assistant text", "summary",
          "reminder", "image", "other"]
 KIND_IX = {k: i for i, k in enumerate(KINDS)}
@@ -459,6 +460,11 @@ class Thread:
         self.S = 0.0
         self.SC = 0.0
         self.N = 0
+        # Main thread only: the current request's detail record, and what entered context at the last step.
+        self.rec = None
+        self.rec_pout = 0.0
+        self.prev_live = {}
+        self.added = []
 
 
 def assistant_items(out, parts, think=None):
@@ -657,10 +663,15 @@ def step(th, C, cr, day, counted, at, ts, pr=0.0, pn=0.0):
             if th.P < 1e-4:
                 renorm(th)
     pend_items = [(c, label, kind, v * gp, 0.0) for (c, label, kind), v in pend.items()]
+    added = []
     for c, label, kind, v, pout in [(*a, th.prev_pout) for a in asst] + pend_items:
         if v > 0 and c not in NOT_ITEMS:
             th.items.append([v / th.P, th.S, th.N, 0.0, c, label, kind, day, ts, at, v,
                              th.SC, v * (p_new - p_old + pout)])
+            added.append((c, label, kind, v))
+    if th.main:
+        added.extend((c, comps[c][1], "other", v) for c, v in new.items() if c in NOT_ITEMS and v > 0)
+        th.added = added
     if counted:
         th.S += th.P
         th.SC += th.P * p_old
@@ -695,6 +706,11 @@ def close_request(th):
             facts[(day, se, sc, c)][4] += v * th.req_pout
         if fees:
             facts[(day, se, sc, WEB_FEES)][4] += fees
+    if th.rec is not None:
+        th.rec[7] = th.req_out
+        th.rec[8] = th.req_think
+        th.rec[9] += th.req_out * th.rec_pout + th.req_search * WEB_SEARCH_USD
+        th.rec = None
     th.prev_out = th.req_out
     th.prev_parts = th.req_parts
     th.prev_think = th.req_think
@@ -780,7 +796,7 @@ def session_meta(sid):
     if s is None:
         s = {"id": sid, "names": {}, "cwd": "", "entry": "", "first": "", "last": "",
              "req": 0, "peak": 0, "startup": 0, "compactions": 0, "curve": [], "compact_at": [], "idx": len(sessions),
-             "usd": 0.0, "by_model": defaultdict(lambda: [0.0, 0]), "cc": None}
+             "usd": 0.0, "by_model": defaultdict(lambda: [0.0, 0]), "cc": None, "reqs": []}
         sessions[sid] = s
     return s
 
@@ -927,7 +943,18 @@ def process_file(path, sid, scope_name, is_main, cutoff):
                     r[6] += cw1
                     if p:
                         r[7] += cw5 * (p[1] - p[3]) + cw1 * (p[2] - p[3])
+                reset = not th.started or th.compacted
                 step(th, C, cr, day, counted, len(s["curve"]) if th.main else None, te, pr, pn)
+                if th.main:
+                    # Detail record: time, model, context, cache read, cache write, 1-hour write, uncached, output,
+                    # thinking, usd, flags, context changes by component, blocks that entered.
+                    delta = [(c, v) for c, v in th.live.items() if reset or abs(v - th.prev_live.get(c, 0.0)) >= 0.5]
+                    th.prev_live = dict(th.live)
+                    th.rec = [te, ix(models, model_ix, model), C, cr, cw, cw1, inp, 0, None, in_usd + extra,
+                              (1 if reset else 0) | (0 if fresh else 2), delta, th.added]
+                    th.rec_pout = p[4] if p else 0.0
+                    s["reqs"].append(th.rec)
+                th.added = []
                 th.last_ts = te
                 th.last_model = model
                 th.req = rid
@@ -1213,7 +1240,7 @@ def main():
             "project": s["cwd"] or "(unknown)", "entry": s["entry"] or "(subagent only)",
             "first": s["first"], "last": s["last"], "req": s["req"], "peak": s["peak"], "startup": s["startup"],
             "compactions": s["compactions"], "curve": downsample(s["curve"]), "compact_at": s["compact_at"],
-            "curve_len": len(s["curve"]),
+            "curve_len": len(s["curve"]), "detail": 1 if s["reqs"] else 0,
         } for s in sess_list],
         "facts": fact_rows,
         "gen": gen_rows,
@@ -1233,6 +1260,7 @@ def main():
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "data.js").write_text("window.USAGE_DATA = " + payload + ";\n", encoding="utf-8")
+    write_details(out_dir / "sessions", sess_list, out_comp, args.redact)
     report = out_dir / "report.html"
     shutil.copyfile(HERE / "report.html", report)
     if args.json:
@@ -1263,6 +1291,48 @@ def main():
         print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in sorted(qa.items())}))
     if args.open:
         webbrowser.open(report.as_uri())
+
+
+def write_details(sdir, sess_list, out_comp, redact):
+    """Write one script per session with its main-thread requests, for the session explorer.
+
+    Each request: [time, model, context, cache read, cache write, 1-hour write, uncached input, output, thinking (or -1),
+    micro-USD, flags (1 = context restarted, 2 = copied from an earlier transcript), changed components as
+    [comp, tokens, ...], largest blocks that entered as [comp, kind, tokens, label, hidden by default], blocks entered].
+    """
+    sdir.mkdir(parents=True, exist_ok=True)
+    for old in sdir.glob("s*.js"):
+        old.unlink()
+    for s in sess_list:
+        if not s["reqs"]:
+            continue
+        rows = []
+        cur, prev = {}, {}
+        for te, m, C, cr, cw, cw1, inp, out, think, usd, flags, delta, added in s["reqs"]:
+            if flags & 1:
+                cur, prev = {}, {}
+            cur.update(delta)
+            mapped = defaultdict(float)
+            for c, v in cur.items():
+                mapped[out_comp(c)] += v
+            now = {c: round(v) for c, v in mapped.items() if round(v) > 0}
+            changes = []
+            for c in sorted(set(now) | set(prev)):
+                if now.get(c, 0) != prev.get(c, 0):
+                    changes += [c, now.get(c, 0)]
+            prev = now
+            top = sorted(added, key=lambda a: -a[3])[:ADDED_KEEP]
+            blocks = []
+            for c, label, kind, v in top:
+                sens = is_sensitive(kind, c)
+                blocks.append([out_comp(c), KIND_IX[kind], round(v), "" if sens and redact else clip(label)[:80],
+                               int(sens)])
+            rows.append([te, m, C, cr, cw, cw1, inp, out, -1 if think is None else think, round(usd * 1e6), flags,
+                         changes, blocks, len(added)])
+        payload = json.dumps({"compact_at": s["compact_at"], "reqs": rows}, ensure_ascii=False,
+                             separators=(",", ":")).replace("</", "<\\/")
+        (sdir / f"s{s['idx']}.js").write_text(
+            f"(window.TH_DETAIL = window.TH_DETAIL || {{}})[{s['idx']}] = {payload};\n", encoding="utf-8")
 
 
 def human(n):

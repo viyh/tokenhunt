@@ -1,4 +1,5 @@
 .DS_Store
 .claude/settings.local.json
 data.js
+/sessions/
 /report.html

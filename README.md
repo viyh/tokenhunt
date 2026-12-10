@@ -1,6 +1,6 @@
 # tokenhunt
 
-Find what eats your Claude Code tokens. tokenhunt reads your local Claude Code transcripts (CLI, desktop app and IDE sessions, plus subagents) and opens an interactive report: what your use would cost at Claude API list prices, and leaders and heatmaps by tool, Bash command, file, skill, MCP server, startup context, project and session, ranked by cost or by tokens. It also shows how large each tool's outputs are.
+Find what eats your Claude Code tokens. tokenhunt reads your local Claude Code transcripts (CLI, desktop app and IDE sessions, plus subagents) and opens an interactive report: what your use would cost at Claude API list prices, and leaders and heatmaps by tool, Bash command, file, skill, MCP server, startup context, project and session, ranked by cost or by tokens. It also shows how large each tool's outputs are, and a session explorer shows what filled the context at every request.
 
 This repository is a plugin marketplace named `tokenhunt` with one plugin, also named `tokenhunt`.
 
@@ -51,8 +51,8 @@ Each request is priced from its own usage at Claude API list prices: uncached in
 ## What it reads and writes
 
 - Reads `~/.claude/projects/**/*.jsonl` on your machine only.
-- Writes `report.html` and `data.js` locally. Nothing is uploaded, and the page loads nothing from the network.
-- The data includes your session names, file paths and project names, and (unless you use `--redact`) prompt, message and command text. Don't share `data.js`.
+- Writes `report.html`, `data.js` and `sessions/` (one file per session, loaded when you open it in the explorer) locally. Nothing is uploaded, and the page loads nothing from the network.
+- The data includes your session names, file paths and project names, and (unless you use `--redact`) prompt, message and command text. Don't share `data.js` or `sessions/`.
 
 ## How the numbers work
 
